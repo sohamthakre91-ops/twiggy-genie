@@ -1,0 +1,9 @@
+{
+  "name": "@twiggy/db",
+  "private": true,
+  "type": "module",
+  "exports": "./index.ts",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

@@ -1,0 +1,42 @@
+import express, { type ErrorRequestHandler } from "express";
+import { accounts, Unauthorized, ZodError } from "@twiggy/commerce";
+import type { DB } from "@twiggy/db";
+export function app(db: DB) {
+  const api = express();
+  const service = accounts(db);
+  api.disable("x-powered-by");
+  api.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+  api.use(express.json({ limit: "16kb" }));
+  api.post("/api/signup", async (req, res) => {
+    res.status(201).json(await service.signup(req.body));
+  });
+  api.post("/api/login", async (req, res) => {
+    res.json(await service.login(req.body));
+  });
+  api.post("/api/eval/token", async (req, res) => {
+    res.json(await service.evalToken(req.body));
+  });
+  api.get("/api/profile", async (req, res) => {
+    const id = await service.authenticate(req.headers.authorization);
+    res.json(await service.getProfile(id));
+  });
+  api.put("/api/profile", async (req, res) => {
+    const id = await service.authenticate(req.headers.authorization);
+    res.json(await service.replaceProfile(id, req.body));
+  });
+  const errors: ErrorRequestHandler = (err, _req, res, _next) => {
+    if (err instanceof Unauthorized)
+      res.status(401).json({ error: "Invalid credentials or session" });
+    else if (err instanceof ZodError || err.status === 400)
+      res.status(400).json({ error: "Invalid request" });
+    else if (err.status === 413) res.sendStatus(413);
+    else if (err.code === "23505")
+      res.status(409).json({ error: "Account already exists" });
+    else res.status(500).json({ error: "Internal error" });
+  };
+  api.use(errors);
+  return api;
+}

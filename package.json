@@ -1,0 +1,28 @@
+{
+  "name": "twiggy-genie",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "db:setup": "node --env-file-if-exists=.env packages/db/setup.ts",
+    "start": "node --env-file-if-exists=.env apps/api/server.ts"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "embedded-postgres": "^19.0.0-beta.20",
+    "prettier": "^3.10.3",
+    "supertest": "^7.3.2",
+    "typescript": "^5.9.3"
+  }
+}

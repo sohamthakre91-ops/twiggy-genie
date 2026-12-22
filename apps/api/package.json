@@ -1,0 +1,11 @@
+{
+  "name": "@twiggy/api",
+  "private": true,
+  "type": "module",
+  "exports": "./index.ts",
+  "dependencies": {
+    "@twiggy/commerce": "*",
+    "@twiggy/db": "*",
+    "express": "^5.3.0"
+  }
+}
