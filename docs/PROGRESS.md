@@ -102,3 +102,17 @@ Updated apps/web/app/page.tsx, style.css, api/genie/route.ts and two local WebP 
 1. Why use MCP for picks?
 2. Where is cart pricing enforced?
 3. Why keep review before placement?
+
+## 2026-12-23 · Explore
+Added an authenticated city catalogue in packages/commerce/shop.ts and apps/api/index.ts. The Next.js route, explore.tsx, page.tsx and style.css render filters and full menus. Cart writes still go through MCP. Run npm run build, npm test and npm run build -w apps/web. Both builds and 32 tests passed including six cities, 120 restaurants, 3,000 dishes and nine closed restaurants. Local Chromium verified search, pagination, browse-only city, filters and add through review. Widths from 320 to 1340 checked. Remote deployment pending.
+
+1. Why separate catalogue browsing from limited MCP search?
+2. Why revalidate a dish at add time?
+3. Why does switching the browse city leave delivery unchanged?
+
+## 2026-12-23 · Animated tracking and release preparation
+Added apps/web/app/api/tracking/route.ts, delivery.tsx, lib/tracking.ts and tests/tracking.test.ts. Updated page.tsx, style.css and release documentation. EventSource receives status from authenticated MCP track_order. Both builds and 34 tests passed. Production-mode local Chromium saw all stages through delivery after reload with accelerated deadlines on a temporary database. Mobile cancellation passed. Unauthenticated tracking returned 401. Render verification was blocked by a network proxy 403. Vercel deployment and hosted checks are pending. Run npm test and follow README release steps.
+
+1. Why use SSE for one-way updates?
+2. How does a page reload recover the latest order safely?
+3. Why can't the animation decide that an order was delivered?

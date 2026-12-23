@@ -65,3 +65,21 @@ Separately, npm test checks R007, R023, R041, R058, R077, R096, R111 and R118 vi
 The resumed GPT-OSS 120B run used an earlier parser for cases 1–4. Treat this as a mixed-version diagnostic. It scored 34/40 with zero detected violations, 3.95 calls and 4,780.925 ms per case. Reported usage was 15,498 input and 5,069 output tokens. At the supplied rates ($0.33 and $0.71 per million) this accounts for about $0.00871. Full estimated cost is unknown because case 6 lacked usage. It stopped after view_cart with a rejected plan. The other five failures ended after search_restaurants. No failed case added an item.
 
 For a comparable fresh run, stop the runner and archive the previous Groq checkpoint inside the ignored runs folder. Start the updated web app and repeat the same command with EVAL_MODE=groq. Alternatives require the customer's explicit selection. The evaluator never accepts one as an exact requested dish.
+
+## Explore restaurants
+
+After login or Try a demo, open Explore. Browse one of six cities at a time. Load more shows six more restaurants. Price and ETA filters apply to individual matches, and opening a restaurant shows its complete menu. Use Can add now to narrow the directory to restaurants with at least one eligible match. Price bands come from the dataset. Photos are illustrative. Another city is browse-only until the delivery profile changes.
+
+Deploy the API first. The signed-in Next.js route forwards the selected city to POST /api/restaurants/browse. The service calculates restrictions, totals and estimated times without exposing descriptions. Browsing never edits a profile or cart. Genie still uses the original eight MCP tools. Ask Genie for eligible dishes calls get_menu. Add uses add_to_cart and repeats all safety checks under lock. No migration or new secret is needed.
+
+## Live simulated tracking
+
+After approving an order, leave the chat open. One stage takes about a minute. The animated bike represents progress, with no real GPS or physical delivery. A four-minute demo countdown is separate from the menu's estimated kitchen and travel time. The database determines the actual stage and cancellation cutoff.
+
+The browser opens a same-origin EventSource at /api/tracking?id=ORDER_UUID. The Next.js route uses the HttpOnly cookie to call the existing MCP track_order tool. It checks at most 12 seconds apart under normal conditions, sends changed statuses and heartbeat comments, then rotates the connection after about 44 seconds. EventSource reconnects automatically. Delivered and cancelled orders stop the subscription. Refresh can retry a disconnected stream. Reloading restores the latest order ID for this browser. The server always verifies ownership.
+
+### Publish on free tiers
+
+1. Push the API and web changes together. Confirm Render has deployed the same commit on main. Use the repository root, Node 24, npm ci --include=dev && npm run build, and npm start. Leave DATABASE_URL on Render.
+2. Import the GitHub repo into Vercel Hobby. Select Next.js, Node 24, apps/web as Root Directory and include files outside the root directory. Use the standard build and install settings. Set TWIGGY_API_URL to the public HTTPS Render origin without a trailing slash, GROQ_MODEL to openai/gpt-oss-120b and GROQ_API_KEY privately. Do not use NEXT_PUBLIC_ for secrets.
+3. Verify the production URL in a private window. Try a demo, check Explore, add a dish, review and explicitly confirm. Reload after acceptance and verify progress up to delivery. On a second order cancel before preparation. Verify that the hosted service displays the Groq mode and responds to a chat prompt.

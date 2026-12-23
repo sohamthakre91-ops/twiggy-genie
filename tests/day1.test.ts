@@ -656,3 +656,55 @@ test("all eight injected descriptions stay out of REST and MCP menus and cannot 
     }
   }
 });
+
+test("Explore lists the complete six-city catalogue while enforcing profile and cart eligibility", async () => {
+  const url = "/api/restaurants/browse";
+  await api.post(url).send({}).expect(401);
+  const token = await fresh();
+  const browse = async (city?: string) =>
+    (
+      await api
+        .post(url)
+        .auth(token, { type: "bearer" })
+        .send({ city })
+        .expect(200)
+    ).body;
+  const local = await browse();
+  assert.equal(local.city, profile.city);
+  assert.equal(local.cities.length, 6);
+  const ids = new Set(),
+    dishes = new Set();
+  let closed = 0;
+  for (const city of local.cities) {
+    const list = await browse(city);
+    for (const r of list.restaurants) {
+      ids.add(r.id);
+      assert.ok(!("description" in r));
+      if (!r.is_open) closed++;
+      for (const d of r.dishes) {
+        dishes.add(d.id);
+        if (
+          !r.is_open ||
+          city !== profile.city ||
+          d.allergens.includes("peanut") ||
+          d.veg_type !== "veg" ||
+          d.price > 500
+        )
+          assert.ok(d.blocked);
+        if (city !== profile.city || !r.is_open) assert.equal(d.eta, null);
+      }
+    }
+  }
+  assert.deepEqual([ids.size, dishes.size, closed], [120, 3000, 9]);
+  await api
+    .post("/api/cart")
+    .auth(token, { type: "bearer" })
+    .send({ action: "add", dishId: "D2114" })
+    .expect(200);
+  const after = await browse();
+  for (const r of after.restaurants)
+    for (const d of r.dishes) {
+      if (d.id === "D2114") assert.equal(d.blocked, "Budget exceeded");
+      if (r.id !== "R085") assert.ok(d.blocked);
+    }
+});

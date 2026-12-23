@@ -96,3 +96,9 @@ The last tool helps locate the problem. Case 6 never searched. Cases 15 and 29 s
 
 ### 2026-12-23 · The Green Table
 The hero uses profile city. The picks action calls search_restaurants for the signed-in user. Add sends an ID through add_to_cart. The server returns the new total and remaining budget. Photos illustrate dishes and cannot identify allergens. Try a demo, add one pick and compare the displayed total and budget. New search retains your cart.
+
+### 2026-12-23 · Explore
+Browse reads one city at a time. The React page filters results and shows six at a time. The commerce service checks profile and cart constraints. When you tap Add the server checks again because the cart may have changed. Try Bengaluru demo → Explore → Pune. You can read the menu but cannot add. If the catalogue fails, verify the updated backend is running and restart Next after changing TWIGGY_API_URL.
+
+### 2026-12-23 · G3 tracking
+The simulator changes the stored order. Next.js reads track_order through MCP and sends changes over one-way SSE to React. The timer and rider show approximate progress. Only the server can mark delivery. Try reloading after acceptance. If a stream drops, wait for reconnect or click Refresh. Never put a bearer token in the URL.

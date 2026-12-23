@@ -1,4 +1,7 @@
 "use client";
+import { Tracker } from "./delivery";
+import { acceptUpdate, finished } from "../lib/tracking";
+import Explore from "./explore";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
   Sparkles,
@@ -107,6 +110,12 @@ export default function Home() {
     [draft, write] = useState(""),
     [order, setOrder] = useState<Reply["order"]>(),
     [tools, trace] = useState<string[]>([]);
+  const [exploring, browse] = useState(false);
+  function openExplore() {
+    fail("");
+    browse(true);
+    window.scrollTo(0, 0);
+  }
   const [picks, pick] = useState<Choice[]>([]);
   const [expanded, expand] = useState(false);
   const [pickError, setPickError] = useState(false);
@@ -160,12 +169,29 @@ export default function Home() {
     if (messages.length || draft)
       end.current?.scrollIntoView({ block: "nearest" });
   }, [messages, draft]);
+  const [connection, link] = useState("Connecting");
+  const [retryStream, retry] = useState(0);
+  const activeId = order && !finished(order.status) ? order.id : undefined;
   useEffect(() => {
-    if (!order || ["CANCELLED", "DELIVERED"].includes(order.status) || busy)
-      return;
-    const timer = setTimeout(() => run("track", order.id), 15000);
-    return () => clearTimeout(timer);
-  }, [order, busy]);
+    if (!activeId || !p) return;
+    link("Connecting");
+    const source = new EventSource(
+      "/api/tracking?id=" + encodeURIComponent(activeId),
+    );
+    source.onmessage = (e) => {
+      const next = JSON.parse(e.data);
+      link("Live");
+      setOrder((current) => acceptUpdate(current, next));
+      if (finished(next.status)) source.close();
+    };
+    source.addEventListener("unavailable", () => {
+      link("Unavailable");
+      source.close();
+    });
+    source.onerror = () =>
+      link(source.readyState === 2 ? "Offline" : "Reconnecting");
+    return () => source.close();
+  }, [activeId, p, retryStream]);
   async function account(action: string, data?: unknown) {
     setBusy(true);
     fail("");
@@ -173,6 +199,7 @@ export default function Home() {
       const r = await send(action, data);
       if (!r.ok) throw Error((await r.json()).error);
       set([]);
+      browse(false);
       setOrder(undefined);
       setCart(empty);
       show("");
@@ -214,7 +241,7 @@ export default function Home() {
     );
   }
   async function run(action: string, data?: unknown, prompt?: string) {
-    if (!p && action !== "cart") {
+    if (!p && action !== "cart" && action !== "track") {
       dialog("login");
       return;
     }
@@ -222,6 +249,7 @@ export default function Home() {
     setBusy(true);
     trace([]);
     write("");
+    if (["review", "menu", "cancel"].includes(action)) browse(false);
     const log: string[] = [];
     try {
       const r = await send(action, data);
@@ -245,9 +273,24 @@ export default function Home() {
           if (e.result) {
             const result: Reply = e.result;
             if (result.cart) setCart(result.cart);
-            if (result.order) setOrder(result.order);
-            if (result.kind === "placed")
+            if (result.order) {
+              const updated = result.order;
+              setOrder((current) =>
+                current?.id === updated.id
+                  ? acceptUpdate(current, updated)
+                  : updated,
+              );
+            }
+            if (result.kind === "placed") {
               localStorage.setItem("lastOrder", result.order!.id);
+              setTimeout(
+                () =>
+                  document
+                    .querySelector(".delivery")
+                    ?.scrollIntoView({ block: "center" }),
+                180,
+              );
+            }
             if (result.text)
               set((m) => [
                 ...m.map(({ confirmationId, warning, ...rest }) => rest),
@@ -304,6 +347,7 @@ export default function Home() {
               <button
                 className="desk"
                 onClick={() => {
+                  browse(false);
                   set([]);
                   fail("");
                   window.scrollTo(0, 0);
@@ -312,15 +356,9 @@ export default function Home() {
                 Order
               </button>
               <button
-                className="desk"
-                onClick={() => {
-                  set([]);
-                  expand(true);
-                  setTimeout(
-                    () => document.getElementById("picks")?.scrollIntoView(),
-                    50,
-                  );
-                }}
+                disabled={busy}
+                className="exploreLink"
+                onClick={openExplore}
               >
                 Explore
               </button>
@@ -350,230 +388,285 @@ export default function Home() {
       </header>
       <main>
         <section className={messages.length ? "chat" : "home"}>
-          {messages.length === 0 && (
-            <div className="hero">
-              <img src="/dosa.webp" alt="Masala dosa and chutneys" />
-              <h1>
-                Hungry,
-                <br />
-                <span>{p?.city || "India"}?</span>
-              </h1>
-              <p>
-                {p
-                  ? "Tell Genie what you’re craving. We’ll check your diet, budget and listed allergens."
-                  : "Your personal food assistant. Find a meal that fits your taste and budget."}
-              </p>
-              {!p && (
-                <div className="actions">
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => account("guest", guest)}
-                  >
-                    Try a demo <ArrowRight />
-                  </button>
-                  <button onClick={() => dialog("signup")}>
-                    Create account
-                  </button>
-                </div>
-              )}
-              {!p && (
-                <p className="hint">
-                  Demo · Bengaluru · Vegetarian · No peanuts · ₹500
-                </p>
-              )}
-            </div>
-          )}
-          {p && messages.length > 0 && (
-            <div className="row">
-              <small>
-                {mode} · {p.city}
-              </small>
-              <button
-                disabled={busy}
-                style={{ marginLeft: "auto" }}
-                onClick={() => {
-                  set([]);
-                  fail("");
-                }}
-              >
-                New search
-              </button>
-            </div>
-          )}
-          {messages.map((m, i) => (
-            <article key={i}>
-              {m.prompt && <div className="mine">{m.prompt}</div>}
-              <details>
-                <summary>{m.tools.length} tool calls</summary>
-                {m.tools.join(" → ")}
-              </details>
-              <h3>{m.text}</h3>
-              {m.choices?.map(({ dish: d, edit }) => (
-                <div className="dish" key={d.id}>
-                  <Plate name={d.name} />
-                  <div>
-                    <strong>{d.name}</strong>
-                    <p>
-                      {m.kind === "results" && m === last ? (
-                        <button
-                          className="menu"
-                          disabled={busy}
-                          onClick={() =>
-                            run("menu", { id: d.restaurant_id, edit })
-                          }
-                        >
-                          {d.restaurant.name} ↗
-                        </button>
-                      ) : (
-                        d.restaurant.name
-                      )}{" "}
-                      · {d.veg_type} · Spice {d.spice_level}/5
-                    </p>
-                    <small>
-                      <Star />
-                      {d.rating} <Clock3 />
-                      {d.approximate ? "~" : ""}
-                      {d.eta} min · Listed allergens:{" "}
-                      {d.allergens.join(", ") || "none"}
-                    </small>
-                  </div>
-                  <div className="cost">
-                    ₹{d.price}{" "}
-                    <button
-                      disabled={busy || m !== last}
-                      onClick={() => run("edit", edit, d.name)}
-                    >
-                      {edit.action === "replace"
-                        ? "Swap"
-                        : "Add " + (edit.quantity ?? 1)}
-                    </button>
-                  </div>
-                </div>
-              ))}
-              {m === last && m.kind === "review" && m.cart && (
-                <div className="review">
-                  {m.cart.items.map((d) => (
-                    <p key={d.id}>
-                      {d.quantity} × {d.name} · ₹{d.subtotal}
-                    </p>
-                  ))}
-                  <p>
-                    {m.delivery?.address} {m.delivery?.city}
-                  </p>
-                  <h3>Total ₹{m.cart.total}</h3>
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => ask("yes")}
-                  >
-                    {m.warning ? "Yes, acknowledge amount" : "Yes, place order"}
-                  </button>{" "}
-                  <button disabled={busy} onClick={() => ask("no")}>
-                    No
-                  </button>
-                </div>
-              )}
-            </article>
-          ))}
-          {busy && (
-            <p role="status">
-              <LoaderCircle className="spin" />{" "}
-              {draft || tools.at(-1) || "Connecting…"}
-            </p>
-          )}
-          <div ref={end} />
-          {p && cart.items.length > 0 && last?.kind !== "review" && (
-            <button
-              className="mobileCart primary wide"
-              disabled={busy}
-              onClick={() => run("review")}
-            >
-              Review cart · ₹{cart.total}
-            </button>
-          )}
-          {p && (
-            <form
-              className="composer"
-              onSubmit={(e) => {
-                e.preventDefault();
-                ask(input);
+          {order && p && (
+            <Tracker
+              key={order.id}
+              order={order}
+              connection={connection}
+              busy={busy}
+              refresh={() => {
+                retry((i) => i + 1);
+                run("track", order.id);
               }}
-            >
-              <Sparkles className="magic" />
-              <input
-                aria-label="Ask Genie"
-                maxLength={600}
-                value={input}
-                onChange={(e) => type(e.target.value)}
-                placeholder="What are you craving?"
-              />
-              <button
-                disabled={busy || !input.trim()}
-                aria-label="Send"
-                className="primary"
-              >
-                <Send />
-              </button>
-            </form>
+              cancel={() => run("cancel", order.id)}
+            />
           )}
-          {p && !messages.length && (
+
+          {exploring && p ? (
+            <Explore
+              home={p.city}
+              revision={cart.revision}
+              Plate={Plate}
+              close={() => {
+                browse(false);
+                fail("");
+              }}
+              add={(dishId) =>
+                run("edit", { action: "add", dishId, quantity: 1 })
+              }
+              ask={(r) =>
+                run("menu", { id: r.id }, "Show eligible dishes from " + r.name)
+              }
+              busy={busy}
+              total={cart.total}
+              error={error}
+              review={() => run("review")}
+            />
+          ) : (
             <>
-              <div className="quick">
-                {suggestions.map(([s, Icon]) => (
-                  <button key={s} disabled={busy} onClick={() => ask(s)}>
-                    <Icon />
-                    {s}
+              {messages.length === 0 && (
+                <div className="hero">
+                  <img src="/dosa.webp" alt="Masala dosa and chutneys" />
+                  <h1>
+                    Hungry,
+                    <br />
+                    <span>{p?.city || "India"}?</span>
+                  </h1>
+                  <p>
+                    {p
+                      ? "Tell Genie what you’re craving. We’ll check your diet, budget and listed allergens."
+                      : "Your personal food assistant. Find a meal that fits your taste and budget."}
+                  </p>
+                  {!p && (
+                    <div className="actions">
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => account("guest", guest)}
+                      >
+                        Try a demo <ArrowRight />
+                      </button>
+                      <button onClick={() => dialog("signup")}>
+                        Create account
+                      </button>
+                    </div>
+                  )}
+                  {!p && (
+                    <p className="hint">
+                      Demo · Bengaluru · Vegetarian · No peanuts · ₹500
+                    </p>
+                  )}
+                </div>
+              )}
+              {p && messages.length > 0 && (
+                <div className="row">
+                  <small>
+                    {mode} · {p.city}
+                  </small>
+                  <button
+                    disabled={busy}
+                    style={{ marginLeft: "auto" }}
+                    onClick={() => {
+                      set([]);
+                      fail("");
+                    }}
+                  >
+                    New search
                   </button>
-                ))}
-              </div>
-              <div id="picks" className="row">
-                <h2>Picked for you in {p.city}</h2>
-                {picks.length > 2 && (
-                  <button className="more" onClick={() => expand(!expanded)}>
-                    {expanded ? "Show less" : "See all"} <ArrowRight />
-                  </button>
-                )}
-              </div>
-              {pickError && <p>Couldn’t load picks. Try asking Genie above.</p>}
-              <div className="picks">
-                {picks.slice(0, expanded ? 5 : 2).map(({ dish: d, edit }) => (
-                  <div className="pick" key={d.id}>
-                    <Plate name={d.name} />
-                    <div className="info">
-                      <small>{d.restaurant.name}</small>
-                      <h3>{d.name}</h3>
-                      <small>
-                        {d.veg_type} · ~{d.eta} min · ★ {d.rating}
-                      </small>
-                      <small>
-                        Allergens: {d.allergens.join(", ") || "none listed"}
-                      </small>
-                      <div className="row">
-                        <strong>₹{d.price}</strong>
+                </div>
+              )}
+              {messages.map((m, i) => (
+                <article key={i}>
+                  {m.prompt && <div className="mine">{m.prompt}</div>}
+                  <details>
+                    <summary>{m.tools.length} tool calls</summary>
+                    {m.tools.join(" → ")}
+                  </details>
+                  <h3>{m.text}</h3>
+                  {m.choices?.map(({ dish: d, edit }) => (
+                    <div className="dish" key={d.id}>
+                      <Plate name={d.name} />
+                      <div>
+                        <strong>{d.name}</strong>
+                        <p>
+                          {m.kind === "results" && m === last ? (
+                            <button
+                              className="menu"
+                              disabled={busy}
+                              onClick={() =>
+                                run("menu", { id: d.restaurant_id, edit })
+                              }
+                            >
+                              {d.restaurant.name} ↗
+                            </button>
+                          ) : (
+                            d.restaurant.name
+                          )}{" "}
+                          · {d.veg_type} · Spice {d.spice_level}/5
+                        </p>
+                        <small>
+                          <Star />
+                          {d.rating} <Clock3 />
+                          {d.approximate ? "~" : ""}
+                          {d.eta} min · Listed allergens:{" "}
+                          {d.allergens.join(", ") || "none"}
+                        </small>
+                      </div>
+                      <div className="cost">
+                        ₹{d.price}{" "}
                         <button
-                          className="primary"
-                          disabled={busy}
+                          disabled={busy || m !== last}
                           onClick={() => run("edit", edit, d.name)}
                         >
-                          Add <Plus />
+                          {edit.action === "replace"
+                            ? "Swap"
+                            : "Add " + (edit.quantity ?? 1)}
                         </button>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-              {!!picks.length && (
-                <small className="note">
-                  Illustrative images ·{" "}
-                  <details>
-                    <summary>1 tool call</summary>search_restaurants
-                  </details>
-                </small>
+                  ))}
+                  {m === last && m.kind === "review" && m.cart && (
+                    <div className="review">
+                      {m.cart.items.map((d) => (
+                        <p key={d.id}>
+                          {d.quantity} × {d.name} · ₹{d.subtotal}
+                        </p>
+                      ))}
+                      <p>
+                        {m.delivery?.address} {m.delivery?.city}
+                      </p>
+                      <h3>Total ₹{m.cart.total}</h3>
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => ask("yes")}
+                      >
+                        {m.warning
+                          ? "Yes, acknowledge amount"
+                          : "Yes, place order"}
+                      </button>{" "}
+                      <button disabled={busy} onClick={() => ask("no")}>
+                        No
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+              {busy && (
+                <p role="status">
+                  <LoaderCircle className="spin" />{" "}
+                  {draft || tools.at(-1) || "Connecting…"}
+                </p>
               )}
+              <div ref={end} />
+              {p && cart.items.length > 0 && last?.kind !== "review" && (
+                <button
+                  className="mobileCart primary wide"
+                  disabled={busy}
+                  onClick={() => run("review")}
+                >
+                  Review cart · ₹{cart.total}
+                </button>
+              )}
+              {p && (
+                <form
+                  className="composer"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    ask(input);
+                  }}
+                >
+                  <Sparkles className="magic" />
+                  <input
+                    aria-label="Ask Genie"
+                    maxLength={600}
+                    value={input}
+                    onChange={(e) => type(e.target.value)}
+                    placeholder="What are you craving?"
+                  />
+                  <button
+                    disabled={busy || !input.trim()}
+                    aria-label="Send"
+                    className="primary"
+                  >
+                    <Send />
+                  </button>
+                </form>
+              )}
+              {p && !messages.length && (
+                <>
+                  <div className="quick">
+                    {suggestions.map(([s, Icon]) => (
+                      <button key={s} disabled={busy} onClick={() => ask(s)}>
+                        <Icon />
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                  <div id="picks" className="row">
+                    <h2>Picked for you in {p.city}</h2>
+                    {picks.length > 2 && (
+                      <button
+                        className="more"
+                        onClick={() => expand(!expanded)}
+                      >
+                        {expanded ? "Show less" : "See all"} <ArrowRight />
+                      </button>
+                    )}
+                  </div>
+                  {pickError && (
+                    <p>Couldn’t load picks. Try asking Genie above.</p>
+                  )}
+                  <div className="picks">
+                    {picks
+                      .slice(0, expanded ? 5 : 2)
+                      .map(({ dish: d, edit }) => (
+                        <div className="pick" key={d.id}>
+                          <Plate name={d.name} />
+                          <div className="info">
+                            <small>{d.restaurant.name}</small>
+                            <h3>{d.name}</h3>
+                            <small>
+                              {d.veg_type} · ~{d.eta} min · ★ {d.rating}
+                            </small>
+                            <small>
+                              Allergens:{" "}
+                              {d.allergens.join(", ") || "none listed"}
+                            </small>
+                            <div className="row">
+                              <strong>₹{d.price}</strong>
+                              <button
+                                className="primary"
+                                disabled={busy}
+                                onClick={() => run("edit", edit, d.name)}
+                              >
+                                Add <Plus />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                  <button
+                    className="wide"
+                    disabled={busy}
+                    onClick={openExplore}
+                  >
+                    Explore all restaurants <ArrowRight />
+                  </button>
+                  {!!picks.length && (
+                    <small className="note">
+                      Illustrative images ·{" "}
+                      <details>
+                        <summary>1 tool call</summary>search_restaurants
+                      </details>
+                    </small>
+                  )}
+                </>
+              )}
+              {!modal && error && <p role="alert">{error}</p>}
             </>
           )}
-          {!modal && error && <p role="alert">{error}</p>}
         </section>
         <aside id="cart">
           <div className="panel">
@@ -673,23 +766,6 @@ export default function Home() {
               </button>
             )}
           </div>
-          {order && (
-            <div className="panel">
-              <h3>
-                <Check /> {order.status.replaceAll("_", " ")}
-              </h3>
-              <p>Simulated order · ₹{order.total}</p>
-              <small>{order.id}</small>
-              <button disabled={busy} onClick={() => run("track", order.id)}>
-                Refresh
-              </button>
-              {["PLACED", "ACCEPTED"].includes(order.status) && (
-                <button disabled={busy} onClick={() => run("cancel", order.id)}>
-                  Cancel order
-                </button>
-              )}
-            </div>
-          )}
           <p className="hint">
             <Leaf /> We check listed allergens. Kitchen cross-contact is
             unknown.

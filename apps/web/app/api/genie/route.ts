@@ -71,6 +71,19 @@ export async function POST(req: NextRequest) {
       return out;
     }
     if (!token) return respond({ error: "Sign in first" }, 401);
+    if (action === "browse") {
+      const r = await fetch(base + "/api/restaurants/browse", {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ city: data?.city }),
+      });
+      if (!r.ok) return respond({ error: "Cannot load catalogue" }, r.status);
+      return respond(await r.json());
+    }
     const stream = new ReadableStream({
       async start(controller) {
         const send = (value: object) =>

@@ -228,7 +228,78 @@ export function shop(db: DB) {
   function cart(user: string, body?: unknown) {
     return transaction(db, (client) => lockedCart(client, user, body));
   }
-  return { search, cart };
+  async function browse(user: string, raw: unknown) {
+    const input = z
+      .strictObject({ city: z.string().trim().min(1).max(80).optional() })
+      .parse(raw);
+    const profile = await customer(db, user);
+    const { rows } = await db.query<{
+      id: string;
+      city: string;
+      price_band: number;
+      open_hours: string;
+    }>(
+      "SELECT id,city,price_band,open_hours FROM restaurants ORDER BY city,id",
+    );
+    const cities = [...new Set(rows.map((r) => r.city))];
+    const city = cities.find(
+      (c) => c.toLowerCase() === (input.city ?? profile.city).toLowerCase(),
+    );
+    if (!city) throw new ShopError("Unknown city");
+    const local = city.toLowerCase() === profile.city.toLowerCase();
+    const [menu, active] = await Promise.all([
+      catalogue(
+        db,
+        local ? profile : { ...profile, city, lat: null, lng: null },
+      ),
+      db.query<Restrictions & { restaurant_id: string; spent: number }>(
+        `SELECT restaurant_id,request_budget,request_diet,request_allergens,
+      (SELECT coalesce(sum(quantity*price),0)::int FROM cart_items i JOIN dishes d ON i.dish_id=d.id WHERE i.cart_id=c.id) spent
+      FROM carts c WHERE user_id=$1 AND status='active'`,
+        [user],
+      ),
+    ]);
+    const current = active.rows[0];
+    const limits = rules(
+      profile,
+      {},
+      current?.restaurant_id ? current : undefined,
+    );
+    const restaurants = rows
+      .filter((r) => r.city === city)
+      .map((r) => {
+        const lines = menu.filter((d) => d.restaurant_id === r.id);
+        const { name, cuisine, rating, is_open } = lines[0].restaurant;
+        return {
+          ...r,
+          name,
+          cuisine,
+          rating,
+          is_open,
+          dishes: lines
+            .map(({ restaurant, ...d }) => {
+              const blocked = !local
+                ? "Outside delivery city"
+                : (violation(d, restaurant, d.eta, limits) ??
+                  (current?.restaurant_id && current.restaurant_id !== r.id
+                    ? "One restaurant per cart"
+                    : limits.budget !== null &&
+                        d.price + (current?.spent ?? 0) > limits.budget
+                      ? "Budget exceeded"
+                      : null));
+              return { ...d, blocked, eta: local && is_open ? d.eta : null };
+            })
+            .sort(
+              (a, b) =>
+                Number(!!a.blocked) - Number(!!b.blocked) ||
+                a.price - b.price ||
+                a.id.localeCompare(b.id),
+            ),
+        };
+      });
+    return { cities, city, local, restaurants };
+  }
+  return { search, cart, browse };
 }
 
 // Caller holds the transaction until all edits or checkout writes finish.
