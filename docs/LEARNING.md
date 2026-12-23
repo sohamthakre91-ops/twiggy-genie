@@ -34,3 +34,24 @@ Express (apps/api/index.ts) authenticates the bearer token. packages/commerce/in
 - GET /api/cart shows trusted prices, remaining budget and problems after profile changes. A transaction locks the profile while checking and saving the whole cart, including first creation. A failed edit rolls back. Successful edits increment revision for future preview checks.
 
 Run npm run build then npm test (13 passing in cloud), then npm start. Restart an older server if routes return 404. HTTP 400 means check input, 401 means sign in again and 422 gives the reason for a rejected operation. Exercise with a fresh Bengaluru veg profile, peanut allergy and ₹500 budget. Add D2114 twice. Second request should fail and the total should remain ₹272.
+
+## Day 3 · Step 1 · Order confirmation
+
+The browser or MCP client will call the same checkout service. For now use Express with your bearer token. In packages/commerce/shop.ts, lockedCart rechecks the profile, quantities and current prices while holding the database locks. packages/commerce/checkout.ts combines these with the delivery details to make a snapshot, like a saved receipt. The revision changes after every edit, even if the total returns to its old value.
+
+1. POST /api/orders/preview with {}. Review preview.items, preview.total and delivery. Regular users need an address. City-only evaluation accounts simulate delivery to the supplied city.
+2. Above ₹2,000 the server returns a warning without a confirmation ID. After the user separately says yes to that warning, repeat preview with {"answer":"yes","acknowledgeHighValue":true}. An unchanged warning is valid for five minutes. Never automatically answer for the user.
+3. Show the final preview and ask for final consent. Only after yes send POST /api/orders with confirmationId and confirmed set to true. Keep the token and confirmation private. The server can check request fields and state. The client must collect the real human responses.
+4. The ID lasts five minutes from issuance. PostgreSQL compares the ID hash, owner, cart, revision, snapshot and expiry. Marking the ID used, inserting the order and items, and closing the cart happen in one transaction. If anything fails the database undoes all of these writes.
+
+Use npm run build and npm test. Expect 19 tests. Restart npm start after replacing files. A 400 usually means invalid fields, 401 means log in again, and 422 means inspect the business rule and preview again if safe. A 404 can mean an old server is still running. No schema change.
+
+Exercise: Preview D2114 once, clear the cart, add D2114 again, then try the old confirmation. Predict why the same ₹272 total still results in 422.
+
+## Day 3 · Steps 2–3 · Tracking and cancellation
+
+POST /api/orders returns the order id. Send the same bearer token with GET /api/orders/:id to track or POST /api/orders/:id/cancel to cancel. The id here is the order id returned by placement. Keep the confirmation ID private.
+
+In packages/commerce/lifecycle.ts, advance locks the owner's order and compares PostgreSQL time with next_transition_at. Each minute advances one stage. After three missed minutes a PLACED order reaches OUT_FOR_DELIVERY. This accelerated demo clock is independent of the menu ETA. apps/api/server.ts checks deadlines on startup and after placement, then sleeps until the next due order. Tracking and cancellation also catch up first. Cancellation works through ACCEPTED and stops the timer for that order.
+
+Run npm run build, npm test (23 passes in cloud) and npm start. Restart the old server for new routes. A 400 means check the UUID, 401 means check login and 422 means unavailable order or too late to cancel. Exercise: track after one minute, cancel before minute two and verify the status stays CANCELLED.

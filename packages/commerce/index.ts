@@ -122,3 +122,5 @@ async function saveProfile(
 }
 export { ZodError } from "zod";
 export { shop, ShopError } from "./shop.ts";
+export { checkout } from "./checkout.ts";
+export { lifecycle } from "./lifecycle.ts";

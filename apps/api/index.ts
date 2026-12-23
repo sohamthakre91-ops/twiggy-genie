@@ -1,13 +1,15 @@
 import express, { type ErrorRequestHandler } from "express";
 import {
   shop,
+  checkout,
+  lifecycle,
   ShopError,
   accounts,
   Unauthorized,
   ZodError,
 } from "@twiggy/commerce";
 import type { DB } from "@twiggy/db";
-export function app(db: DB) {
+export function app(db: DB, wakeSimulator: () => void = () => {}) {
   const api = express();
   const service = accounts(db);
   api.disable("x-powered-by");
@@ -47,6 +49,21 @@ export function app(db: DB) {
   });
   api.post("/api/cart", async (req, res) => {
     res.json(await store.cart(await owner(req), req.body ?? {}));
+  });
+  const orders = checkout(db);
+  api.post("/api/orders/preview", async (req, res) => {
+    res.json(await orders.preview(await owner(req), req.body ?? {}));
+  });
+  api.post("/api/orders", async (req, res) => {
+    res.status(201).json(await orders.place(await owner(req), req.body));
+    wakeSimulator();
+  });
+  const delivery = lifecycle(db);
+  api.get("/api/orders/:id", async (req, res) => {
+    res.json(await delivery.track(await owner(req), req.params.id));
+  });
+  api.post("/api/orders/:id/cancel", async (req, res) => {
+    res.json(await delivery.cancel(await owner(req), req.params.id));
   });
   const errors: ErrorRequestHandler = (err, _req, res, _next) => {
     if (err instanceof ShopError) {

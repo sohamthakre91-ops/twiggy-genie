@@ -35,3 +35,19 @@ Cloud verification with temporary PostgreSQL passed npm run build and npm test (
 1. Why validate the cart when search already filtered the dishes?
 2. How do we estimate delivery time without customer coordinates?
 3. How does the database prevent two simultaneous requests from overspending?
+
+## 23 December 2026 · Day 3 step 1
+
+Added authenticated preview and placement. Express calls shared checkout, which reloads the cart, checks safety and creates one PLACED order per successful transaction. npm run build and npm test passed on temporary PostgreSQL in cloud (19/19). Tests include ₹2,000 versus ₹2,001, warning acknowledgement, changed address and budget, expiry, owner isolation, stale revisions and concurrent placement. Laptop verification, simulator, cancellation, tracking and MCP remain pending.
+
+1. Why validate the confirmation in the service even when the agent asks for consent?
+2. Why reject an older preview after the cart returns to the same total?
+3. How does one transaction prevent a double order?
+
+## 23 December 2026 · Day 3 steps 2–3
+
+Express routes call shared lifecycle logic that checks ownership, advances persisted deadlines and applies the cancellation cutoff. Type check and 23/23 tests passed on temporary PostgreSQL including simulated downtime, terminal states, owner isolation and late cancellation. Test with npm run build and npm test. Actual Render sleep and Neon tracking remain unverified. Next up is MCP.
+
+1. How can an order catch up after server downtime?
+2. Why advance status before deciding whether to cancel?
+3. What prevents another customer from tracking this order?

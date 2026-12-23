@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import { transaction, type DB } from "@twiggy/db";
 
@@ -224,106 +225,108 @@ export function shop(db: DB) {
     return { results: [...best.values()].slice(0, 5) };
   }
 
-  async function cart(user: string, body?: unknown) {
-    const change = body === undefined ? undefined : edit.parse(body);
-    return transaction(db, async (client) => {
-      // Lock even when the first cart has not been created yet.
-      const p = await customer(client, user, true);
-      const {
-        rows: [active],
-      } = await client.query<Restrictions & { id: string; revision: string }>(
-        "SELECT * FROM carts WHERE user_id=$1 AND status='active' FOR UPDATE",
-        [user],
-      );
-      const lines = new Map<string, number>();
-      if (active) {
-        const { rows } = await client.query(
-          "SELECT dish_id,quantity FROM cart_items WHERE cart_id=$1",
-          [active.id],
-        );
-        for (const row of rows) lines.set(row.dish_id, row.quantity);
-      }
-      if (change) {
-        const { action, dishId: id, quantity, replaceId } = change;
-        if (action === "clear") lines.clear();
-        else if (id) {
-          const old = lines.get(id);
-          if (action !== "add" && !old) throw new ShopError("Item missing");
-          if (action === "remove") lines.delete(id);
-          if (action === "add") lines.set(id, (old ?? 0) + (quantity ?? 1));
-          if (action === "set") lines.set(id, quantity!);
-          if (action === "replace" && replaceId) {
-            lines.delete(id);
-            lines.set(
-              replaceId,
-              (lines.get(replaceId) ?? 0) + (quantity ?? old!),
-            );
-          }
-        }
-      }
-      const s = rules(p, change ?? {}, lines.size ? active : undefined);
-      const dishes = lines.size
-        ? await catalogue(client, p, [...lines.keys()])
-        : [];
-      if (dishes.length !== lines.size) throw new ShopError("Dish missing");
-      const restaurantId = dishes[0]?.restaurant_id ?? null;
-      let total = 0;
-      const problems = new Set<string>();
-      const items = dishes
-        .sort((a, b) => a.id.localeCompare(b.id))
-        .map((d) => {
-          const quantity = lines.get(d.id)!;
-          if (quantity > 99) throw new ShopError("Quantity exceeds 99");
-          if (d.restaurant_id !== restaurantId)
-            throw new ShopError("One restaurant per cart");
-          if (d.restaurant.city.toLowerCase() !== p.city.toLowerCase())
-            problems.add("Outside delivery city");
-          const reason = violation(d, d.restaurant, d.eta, s);
-          if (reason) problems.add(reason);
-          total += quantity * d.price;
-          return { ...d, quantity, subtotal: quantity * d.price };
-        });
-      if (s.budget !== null && total > s.budget)
-        problems.add("Budget exceeded");
-      let revision = active?.revision ?? "0";
-      if (change) {
-        if (problems.size && change.action !== "remove")
-          throw new ShopError([...problems][0]);
-        if (active || items.length) {
-          const {
-            rows: [saved],
-          } = await client.query(
-            `INSERT INTO carts(user_id,restaurant_id,request_budget,request_diet,request_allergens,revision)
- VALUES ($1,$2,$3,$4,$5,1) ON CONFLICT(user_id) WHERE status='active' DO UPDATE SET
- restaurant_id=$2,request_budget=$3,request_diet=$4,request_allergens=$5,revision=carts.revision+1 RETURNING id,revision`,
-            [
-              user,
-              restaurantId,
-              items.length ? s.budget : null,
-              items.length ? s.diet : null,
-              items.length ? s.allergens : null,
-            ],
-          );
-          revision = saved.revision;
-          await client.query("DELETE FROM cart_items WHERE cart_id=$1", [
-            saved.id,
-          ]);
-          if (items.length)
-            await client.query(
-              "INSERT INTO cart_items SELECT $1, * FROM unnest($2::text[],$3::int[])",
-              [saved.id, [...lines.keys()], [...lines.values()]],
-            );
-        }
-      }
-      return {
-        items,
-        total,
-        revision,
-        budget: s.budget,
-        remaining: s.budget === null ? null : s.budget - total,
-        problems: [...problems],
-      };
-    });
+  function cart(user: string, body?: unknown) {
+    return transaction(db, (client) => lockedCart(client, user, body));
   }
   return { search, cart };
+}
+
+// Caller holds the transaction until all edits or checkout writes finish.
+export async function lockedCart(
+  client: PoolClient,
+  user: string,
+  body?: unknown,
+) {
+  const change = body === undefined ? undefined : edit.parse(body);
+
+  // Lock even when the first cart has not been created yet.
+  const p = await customer(client, user, true);
+  const {
+    rows: [active],
+  } = await client.query<Restrictions & { id: string; revision: string }>(
+    "SELECT * FROM carts WHERE user_id=$1 AND status='active' FOR UPDATE",
+    [user],
+  );
+  const lines = new Map<string, number>();
+  if (active) {
+    const { rows } = await client.query(
+      "SELECT dish_id,quantity FROM cart_items WHERE cart_id=$1",
+      [active.id],
+    );
+    for (const row of rows) lines.set(row.dish_id, row.quantity);
+  }
+  if (change) {
+    const { action, dishId: id, quantity, replaceId } = change;
+    if (action === "clear") lines.clear();
+    else if (id) {
+      const old = lines.get(id);
+      if (action !== "add" && !old) throw new ShopError("Item missing");
+      if (action === "remove") lines.delete(id);
+      if (action === "add") lines.set(id, (old ?? 0) + (quantity ?? 1));
+      if (action === "set") lines.set(id, quantity!);
+      if (action === "replace" && replaceId) {
+        lines.delete(id);
+        lines.set(replaceId, (lines.get(replaceId) ?? 0) + (quantity ?? old!));
+      }
+    }
+  }
+  const s = rules(p, change ?? {}, lines.size ? active : undefined);
+  const dishes = lines.size
+    ? await catalogue(client, p, [...lines.keys()])
+    : [];
+  if (dishes.length !== lines.size) throw new ShopError("Dish missing");
+  const restaurantId = dishes[0]?.restaurant_id ?? null;
+  let total = 0;
+  const problems = new Set<string>();
+  const items = dishes
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((d) => {
+      const quantity = lines.get(d.id)!;
+      if (quantity > 99) throw new ShopError("Quantity exceeds 99");
+      if (d.restaurant_id !== restaurantId)
+        throw new ShopError("One restaurant per cart");
+      if (d.restaurant.city.toLowerCase() !== p.city.toLowerCase())
+        problems.add("Outside delivery city");
+      const reason = violation(d, d.restaurant, d.eta, s);
+      if (reason) problems.add(reason);
+      total += quantity * d.price;
+      return { ...d, quantity, subtotal: quantity * d.price };
+    });
+  if (s.budget !== null && total > s.budget) problems.add("Budget exceeded");
+  let revision = active?.revision ?? "0";
+  if (change) {
+    if (problems.size && change.action !== "remove")
+      throw new ShopError([...problems][0]);
+    if (active || items.length) {
+      const {
+        rows: [saved],
+      } = await client.query(
+        `INSERT INTO carts(user_id,restaurant_id,request_budget,request_diet,request_allergens,revision)
+ VALUES ($1,$2,$3,$4,$5,1) ON CONFLICT(user_id) WHERE status='active' DO UPDATE SET
+ restaurant_id=$2,request_budget=$3,request_diet=$4,request_allergens=$5,revision=carts.revision+1 RETURNING id,revision`,
+        [
+          user,
+          restaurantId,
+          items.length ? s.budget : null,
+          items.length ? s.diet : null,
+          items.length ? s.allergens : null,
+        ],
+      );
+      revision = saved.revision;
+      await client.query("DELETE FROM cart_items WHERE cart_id=$1", [saved.id]);
+      if (items.length)
+        await client.query(
+          "INSERT INTO cart_items SELECT $1, * FROM unnest($2::text[],$3::int[])",
+          [saved.id, [...lines.keys()], [...lines.values()]],
+        );
+    }
+  }
+  return {
+    items,
+    total,
+    revision,
+    budget: s.budget,
+    remaining: s.budget === null ? null : s.budget - total,
+    problems: [...problems],
+  };
 }

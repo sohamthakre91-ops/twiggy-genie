@@ -287,3 +287,176 @@ test("strict price ceiling, ETA and customer constraints apply on direct cart re
   }).expect(422, { error: "Budget exceeded" });
   assert.equal((await cart(t)).body.total, 0);
 });
+
+const preview = (t: string, b: object = {}) =>
+  api.post("/api/orders/preview").auth(t, { type: "bearer" }).send(b);
+const place = (t: string, confirmationId: string, confirmed = true) =>
+  api
+    .post("/api/orders")
+    .auth(t, { type: "bearer" })
+    .send({ confirmationId, confirmed });
+const ready = async () => {
+  const t = await fresh();
+  await add(t, "D2114").expect(200);
+  return t;
+};
+test("preview is required and bound to the owner, final yes and exact revision", async () => {
+  const t = await ready(),
+    other = await ready();
+  await place(t, "0".repeat(64)).expect(422);
+  const { confirmationId } = (await preview(t).expect(200)).body;
+  await place(other, confirmationId).expect(422);
+  await place(t, confirmationId, false).expect(400);
+  await change(t, { action: "clear" });
+  await add(t, "D2114");
+  await place(t, confirmationId).expect(422);
+});
+test("only one simultaneous placement succeeds and order keeps the exact price", async () => {
+  const t = await ready();
+  const { confirmationId } = (await preview(t).expect(200)).body;
+  const results = await Promise.all([
+    place(t, confirmationId),
+    place(t, confirmationId),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 422]);
+  const order = results.find((r) => r.status === 201)!.body;
+  assert.equal(order.status, "PLACED");
+  assert.equal(order.total, 272);
+  assert.deepEqual(
+    (
+      await db.query(
+        "SELECT dish_id,unit_price,quantity FROM order_items WHERE order_id=$1",
+        [order.id],
+      )
+    ).rows,
+    [{ dish_id: "D2114", unit_price: 272, quantity: 1 }],
+  );
+  assert.equal((await cart(t)).body.total, 0);
+  await add(t, "D2114");
+  await place(t, confirmationId).expect(422);
+});
+test("expiry is five minutes and expired confirmation leaves cart intact", async () => {
+  const t = await ready();
+  const { confirmationId, preview: s } = (await preview(t).expect(200)).body;
+  const expired = await db.query(
+    "UPDATE confirmations SET issued_at=now()-interval '5 minutes',expires_at=now() WHERE cart_id=$1 AND expires_at-issued_at=interval '5 minutes'",
+    [s.cartId],
+  );
+  assert.equal(expired.rowCount, 1);
+  await place(t, confirmationId).expect(422);
+  assert.equal((await cart(t)).body.total, 272);
+});
+test("changed address or tighter budget blocks placement", async () => {
+  const t = await ready();
+  const { confirmationId } = (await preview(t)).body;
+  await put(t, { ...profile, address: "Test street" });
+  await place(t, confirmationId).expect(422);
+  await put(t, { ...profile, budget: 100 });
+  await preview(t).expect(422, { error: "Budget exceeded" });
+  await place(t, confirmationId).expect(422, { error: "Budget exceeded" });
+});
+test("₹2176 requires a prior warning for the exact cart, explicit acknowledgement and final consent", async () => {
+  const t = await fresh();
+  await put(t, { ...profile, budget: 3000 });
+  await change(t, { action: "add", dishId: "D2114", quantity: 8 }).expect(200);
+  const yes = { answer: "yes", acknowledgeHighValue: true };
+  await preview(t, yes).expect(422);
+  const warning = (await preview(t).expect(200)).body;
+  assert.equal(warning.preview.total, 2176);
+  assert.ok(warning.warning && !("confirmationId" in warning));
+  await preview(t, { answer: "yes" }).expect(400);
+  await change(t, { action: "set", dishId: "D2114", quantity: 9 });
+  await preview(t, yes).expect(422);
+  await preview(t).expect(200);
+  const { confirmationId } = (await preview(t, yes).expect(200)).body;
+  await preview(t, yes).expect(422);
+  await place(t, confirmationId).expect(201);
+});
+
+test("₹2000 gets an ID while ₹2001 gets only a warning", async () => {
+  const t = await fresh();
+  await put(t, { ...profile, budget: 2001 });
+  await change(t, { action: "add", dishId: "D0151", quantity: 11 }).expect(200);
+  await change(t, { action: "add", dishId: "D0157", quantity: 2 }).expect(200);
+  const exact = (await preview(t).expect(200)).body;
+  assert.equal(exact.preview.total, 2000);
+  assert.ok(exact.confirmationId);
+  await change(t, { action: "clear" });
+  await change(t, { action: "add", dishId: "D0001", quantity: 5 }).expect(200);
+  await add(t, "D0004").expect(200);
+  const above = (await preview(t).expect(200)).body;
+  assert.equal(above.preview.total, 2001);
+  assert.ok(above.warning && !("confirmationId" in above));
+});
+
+import { lifecycle } from "@twiggy/commerce";
+async function placed() {
+  const t = await ready();
+  const { confirmationId } = (await preview(t).expect(200)).body;
+  const {
+    body: { id },
+  } = await place(t, confirmationId).expect(201);
+  return { t, id };
+}
+const track = (t: string, id: string) =>
+  api.get("/api/orders/" + id).auth(t, { type: "bearer" });
+const cancel = (t: string, id: string) =>
+  api.post("/api/orders/" + id + "/cancel").auth(t, { type: "bearer" });
+const overdue = (id: string, minutes = 0) =>
+  db.query(
+    "UPDATE orders SET next_transition_at=now()-$2*interval '1 minute' WHERE id=$1",
+    [id, minutes],
+  );
+
+test("simulator advances all four stages and stops at delivery", async () => {
+  const { t, id } = await placed();
+  assert.equal((await track(t, id)).body.status, "PLACED");
+  for (const stage of [
+    "ACCEPTED",
+    "PREPARING",
+    "OUT_FOR_DELIVERY",
+    "DELIVERED",
+  ]) {
+    await overdue(id);
+    await lifecycle(db).tick();
+    const result = await track(t, id).expect(200);
+    assert.equal(result.body.status, stage);
+    assert.equal(
+      result.body.next_transition_at === null,
+      stage === "DELIVERED",
+    );
+  }
+  await cancel(t, id).expect(422);
+});
+test("only owner may track or cancel, cancellation is terminal and repeatable", async () => {
+  const { t, id } = await placed();
+  const other = await fresh();
+  await track(other, id).expect(422);
+  await cancel(other, id).expect(422);
+  await track(t, "bad").expect(400);
+  for (let i = 0; i < 2; i++)
+    assert.equal((await cancel(t, id).expect(200)).body.status, "CANCELLED");
+  await lifecycle(db).tick();
+  const result = await track(t, id);
+  assert.equal(result.body.status, "CANCELLED");
+  assert.equal(result.body.next_transition_at, null);
+});
+test("cancel during acceptance but reject at preparation even after sleep", async () => {
+  const early = await placed();
+  await overdue(early.id);
+  assert.equal((await cancel(early.t, early.id)).body.status, "CANCELLED");
+  const late = await placed();
+  await overdue(late.id, 1);
+  await cancel(late.t, late.id).expect(422);
+  assert.equal((await track(late.t, late.id)).body.status, "PREPARING");
+});
+test("fresh simulator catches up missed transitions after downtime", async () => {
+  const { t, id } = await placed();
+  await overdue(id, 5);
+  await lifecycle(db).tick();
+  const result = await request(app(db))
+    .get("/api/orders/" + id)
+    .auth(t, { type: "bearer" })
+    .expect(200);
+  assert.equal(result.body.status, "DELIVERED");
+});
