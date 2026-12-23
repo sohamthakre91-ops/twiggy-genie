@@ -91,3 +91,9 @@ Index restaurants by city and cuisine, dishes by restaurant, orders by user and 
 | Sample profiles lack addresses and coordinates. Only intent 5 supplies a budget. The brief gives no travel speed or city-only ETA rule. | Accept sparse profiles. Use a documented city reference point for approximate eval ETAs and label estimates. Ask for location when accuracy matters. Use explicit request limits and profile caps together. Never invent a budget or address. |
 | The eight tools omit a dedicated edit or approval tool. The brief does not define a second-approval protocol. | Proposed design extends add_to_cart with typed edit operations. Keep the standard preview and placement flow. Above ₹2,000 return a warning without an ID. Issue the ID only after a separate yes and explicit acknowledgement, then require final placement consent. Document and test the client contract before release. |
 | The field guide says spice 1–5. 430 dishes have level 0. | Preserve source levels 0–5. The Day 1 seed checks exact row agreement. |
+
+## Day 4 update
+
+- [x] Local web build, demo checkout and cancellation, Basic 40-case run and architecture notes.
+- [ ] Tonight verify Groq with private settings, deploy Vercel and rerun against hosted services with quota monitoring.
+- [ ] First prep day rehearse architecture and safety cases. Second prep day demonstrate one failure, repeat the live demo and check submission links before 27 Dec.

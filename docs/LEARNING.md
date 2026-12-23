@@ -65,3 +65,22 @@ Run npm ci, npm run build, npm test (25 tests), npm start and the README Inspect
 ### MCP portability
 
 A cancelled order has no next event. The required next_transition_at key stays present with null. An active order returns an ISO timestamp. The MCP schema uses anyOf for these alternatives. Likewise a city-only evaluation profile can have a null address. Restart the API before checking tools/list --strict in Inspector.
+
+## Day 4 · From a sentence to a safe checkout
+
+The page sends a message to /api/genie. In apps/web/lib/agent.ts the parser turns words into a plan. The route calls MCP. Commerce checks the user and database, then the page shows the returned price. “Make it two” changes quantity, so review the new total again.
+
+One regression taught us why tests matter. A fallback treated short actions like review as unclear searches. Restricting it to find actions preserves review and less-spicy requests. See tests/genie.test.ts.
+
+Run npm ci, npm run build, npm test and npm run build -w apps/web at the root. Expect 27 passes and a web build. Start npm run dev -w apps/web. If Basic appears unexpectedly, check apps/web/.env.local and restart. For connection failures check the API origin and allow Render to wake. After a quota error wait and resume the eval command in README.
+
+Try asking “make it two” before selecting a dish. Expect one question. Compare with a cart containing one inexpensive dish.
+
+1. Why should the server own confirmation? Only it can atomically check ownership, expiry, cart revision and reuse.
+2. When should Genie ask? When a required choice like the item to edit is unclear.
+3. Why count intent 5 as failed? The requested dish was unavailable, so the run never demonstrated the expected high-value warning.
+
+### Groq troubleshooting
+The web route reads the cart before asking Groq for a structured intent. Loading .env.local proves file discovery only. A 401 indicates authentication failure, 429 means throttling, and invalid tool output gets one extra attempt. Run node --test tests/genie.test.ts and expect three local tests. Try “spicy veg under ₹300” after restarting. Never share keys or raw provider errors.
+
+Judge questions: Why limit retries? Why hide provider bodies? Why validate tool arguments before use?

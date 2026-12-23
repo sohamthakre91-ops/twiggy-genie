@@ -67,3 +67,9 @@ Reproduced three warnings in Inspector 2.20.0. apps/api/mcp.ts now exports expli
 1. Why keep null distinct from a missing field?
 2. How can valid JSON Schema cause client compatibility warnings?
 3. How do we verify the actual schemas clients receive?
+
+## Day 4 · Local Genie and evaluation
+
+Added apps/web, tests/genie.test.ts, evals/run.mjs, measured Basic results, README and ARCHITECTURE.md. Updated lockfile, root TS exclusions and ignore rules. Overlaid the source archive on ddf44a3. Clean install, both builds and 27 tests passed. Local browser checks covered mobile demo to cancellation and desktop search and follow-up. Basic scored 34/40 with zero detected violations. The user reported a Render view_cart response. Groq, Vercel and complete hosted checkout still require verification.
+
+Groq follow-up: added safe error categories and a bounded invalid-plan retry in apps/web/lib/agent.ts. Three local Genie tests passed. Live provider diagnosis pending on the student machine.

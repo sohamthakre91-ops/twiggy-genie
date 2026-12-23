@@ -1,0 +1,658 @@
+"use client";
+import { useState, useEffect, useRef, type FormEvent } from "react";
+import {
+  Sprout,
+  MapPin,
+  ShoppingBag,
+  ArrowUp,
+  Minus,
+  Plus,
+  Leaf,
+  Flame,
+  Clock3,
+  Star,
+  UserRound,
+  ArrowRight,
+  X,
+  Utensils,
+  Check,
+  LoaderCircle,
+  LogOut,
+} from "lucide-react";
+import type { Cart, Reply } from "../lib/agent";
+type Profile = {
+  city: string;
+  diet: string;
+  budget: number | null;
+  allergens: string[];
+  address?: string;
+  lat?: number;
+  lng?: number;
+};
+type Msg = Reply & { prompt?: string; tools: string[] };
+const guest = {
+  city: "Bengaluru",
+  diet: "veg",
+  allergens: ["peanut"],
+  budget: 500,
+};
+const suggestions = [
+  "Spicy veg under ₹300 in 30 minutes",
+  "South Indian breakfast",
+  "Dessert under ₹150",
+];
+const empty: Cart = {
+  items: [],
+  total: 0,
+  budget: null,
+  remaining: null,
+  revision: "0",
+  problems: [],
+};
+const send = (action: string, data?: unknown) =>
+  fetch("/api/genie", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, data }),
+  });
+export default function Home() {
+  const [p, setP] = useState<Profile>(),
+    [mode, setMode] = useState(""),
+    [modal, show] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, fail] = useState(""),
+    [messages, set] = useState<Msg[]>([]),
+    [cart, setCart] = useState(empty),
+    [input, type] = useState(""),
+    [draft, write] = useState(""),
+    [order, setOrder] = useState<Reply["order"]>(),
+    [tools, trace] = useState<string[]>([]);
+  const end = useRef<HTMLDivElement>(null);
+  const last = messages.at(-1);
+  function dialog(name: string) {
+    fail("");
+    show(name);
+  }
+  async function load() {
+    const v = await (await send("profile")).json();
+    if (v.profile) {
+      setP(v.profile);
+      setMode(v.mode);
+      await run("cart");
+      const saved = localStorage.getItem("lastOrder");
+      if (saved) await run("track", saved);
+    }
+  }
+  useEffect(() => {
+    load().catch(() => fail("Connection unavailable."));
+  }, []);
+  useEffect(() => {
+    if (messages.length || draft)
+      end.current?.scrollIntoView({ block: "nearest" });
+  }, [messages, draft]);
+  useEffect(() => {
+    if (!order || ["CANCELLED", "DELIVERED"].includes(order.status) || busy)
+      return;
+    const timer = setTimeout(() => run("track", order.id), 15000);
+    return () => clearTimeout(timer);
+  }, [order, busy]);
+  async function account(action: string, data?: unknown) {
+    setBusy(true);
+    fail("");
+    try {
+      const r = await send(action, data);
+      if (!r.ok) throw Error((await r.json()).error);
+      set([]);
+      setOrder(undefined);
+      setCart(empty);
+      show("");
+      if (action === "logout") {
+        localStorage.removeItem("lastOrder");
+        setP(undefined);
+      } else await load();
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const str = (k: string) => String(f.get(k) ?? "").trim();
+    const profile = {
+      city: str("city"),
+      diet: str("diet"),
+      address: str("address") || null,
+      budget: str("budget") ? Number(str("budget")) : null,
+      allergens: str("allergens")
+        .split(",")
+        .map((a) => a.trim())
+        .filter(Boolean),
+      lat: str("lat") ? Number(str("lat")) : null,
+      lng: str("lng") ? Number(str("lng")) : null,
+    };
+    account(
+      modal,
+      modal === "save"
+        ? profile
+        : {
+            email: str("email"),
+            password: f.get("password"),
+            ...(modal === "signup" ? { profile } : {}),
+          },
+    );
+  }
+  async function run(action: string, data?: unknown, prompt?: string) {
+    if (!p && action !== "cart") {
+      dialog("login");
+      return;
+    }
+    fail("");
+    setBusy(true);
+    trace([]);
+    write("");
+    const log: string[] = [];
+    try {
+      const r = await send(action, data);
+      if (!r.ok || !r.body) throw Error("Please sign in again.");
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        buffer += next.value;
+        const lines = buffer.split("\n");
+        buffer = lines.pop()!;
+        for (const line of lines) {
+          const e = JSON.parse(line);
+          if (e.error) throw Error(e.error);
+          if (e.tool) {
+            log.push(e.tool);
+            trace([...log]);
+          }
+          if (e.part) write((v) => v + e.part);
+          if (e.result) {
+            const result: Reply = e.result;
+            if (result.cart) setCart(result.cart);
+            if (result.order) setOrder(result.order);
+            if (result.kind === "placed")
+              localStorage.setItem("lastOrder", result.order!.id);
+            if (result.text)
+              set((m) => [
+                ...m.map(({ confirmationId, warning, ...rest }) => rest),
+                { ...result, prompt, tools: log },
+              ]);
+          }
+        }
+      }
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      write("");
+      trace([]);
+      setBusy(false);
+    }
+  }
+  function ask(text: string) {
+    if (!text.trim() || busy) return;
+    type("");
+    if (/^yes[.!]?$/i.test(text.trim()) && last?.kind === "review") {
+      if (last.warning) return run("ack", {}, text);
+      if (last.confirmationId)
+        return run(
+          "place",
+          { confirmationId: last.confirmationId, confirmed: true },
+          text,
+        );
+    }
+    if (/^no[.!]?$/i.test(text.trim())) {
+      set((m) => [
+        ...m,
+        {
+          kind: "no",
+          prompt: text,
+          text: "Nothing placed. Your cart is unchanged.",
+          tools: [],
+        },
+      ]);
+      return;
+    }
+    run("chat", { text, context: last?.context }, text);
+  }
+  return (
+    <>
+      <header>
+        <div className="nav">
+          <b className="logo">
+            <Sprout />
+            Twiggy <em>Genie</em>
+          </b>
+          <span className="location">
+            <MapPin />
+            {p?.city || "6 cities"}
+          </span>
+          {p ? (
+            <>
+              <button onClick={() => dialog("save")}>
+                <UserRound />
+                {p.diet}
+              </button>
+              <button aria-label="Log out" onClick={() => account("logout")}>
+                <LogOut />
+              </button>
+            </>
+          ) : (
+            <button onClick={() => dialog("login")}>Sign in</button>
+          )}
+          <a href="#cart">
+            <ShoppingBag /> {cart.items.length}
+          </a>
+        </div>
+      </header>
+      <main>
+        <section>
+          {messages.length === 0 && (
+            <div className="hero">
+              <img src="/meal.svg" alt="Illustration of a dosa and chutneys" />
+              <small>
+                <span className="dot" />{" "}
+                {p ? mode + " · " + p.diet : "Your food assistant"}
+              </small>
+              <h1>
+                What are you
+                <br />
+                <em>craving today?</em>
+              </h1>
+              <p>
+                Tell me your taste, budget and allergies.
+                <br />
+                I’ll check the menu for you.
+              </p>
+              {!p && (
+                <div className="actions">
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => account("guest", guest)}
+                  >
+                    Try a demo <ArrowRight />
+                  </button>
+                  <button onClick={() => dialog("signup")}>
+                    Create account
+                  </button>
+                </div>
+              )}
+              {!p && (
+                <p className="hint">
+                  Demo · Bengaluru · Vegetarian · No peanuts · ₹500
+                </p>
+              )}
+            </div>
+          )}
+          {p && !messages.length && (
+            <div className="quick">
+              {suggestions.map((s, i) => (
+                <button key={s} disabled={busy} onClick={() => ask(s)}>
+                  {i === 0 ? <Flame /> : i === 1 ? <Utensils /> : <Star />}
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+          {p && messages.length > 0 && (
+            <div className="row">
+              <small>
+                {mode} · {p.city}
+              </small>
+              <button
+                disabled={busy}
+                style={{ marginLeft: "auto" }}
+                onClick={() => {
+                  set([]);
+                  fail("");
+                }}
+              >
+                New search
+              </button>
+            </div>
+          )}
+          {messages.map((m, i) => (
+            <article key={i}>
+              {m.prompt && <div className="mine">{m.prompt}</div>}
+              <details>
+                <summary>{m.tools.length} tool calls</summary>
+                {m.tools.join(" → ")}
+              </details>
+              <h3>{m.text}</h3>
+              {m.choices?.map(({ dish: d, edit }) => (
+                <div className="dish" key={d.id}>
+                  <span className="tile">
+                    <Utensils />
+                  </span>
+                  <div>
+                    <strong>{d.name}</strong>
+                    <p>
+                      {m.kind === "results" && m === last ? (
+                        <button
+                          className="menu"
+                          disabled={busy}
+                          onClick={() =>
+                            run("menu", { id: d.restaurant_id, edit })
+                          }
+                        >
+                          {d.restaurant.name} ↗
+                        </button>
+                      ) : (
+                        d.restaurant.name
+                      )}{" "}
+                      · {d.veg_type} · Spice {d.spice_level}/5
+                    </p>
+                    <small>
+                      <Star />
+                      {d.rating} <Clock3 />
+                      {d.approximate ? "~" : ""}
+                      {d.eta} min · Listed allergens:{" "}
+                      {d.allergens.join(", ") || "none"}
+                    </small>
+                  </div>
+                  <div className="cost">
+                    ₹{d.price}{" "}
+                    <button
+                      disabled={busy || m !== last}
+                      onClick={() => run("edit", edit, d.name)}
+                    >
+                      {edit.action === "replace"
+                        ? "Swap"
+                        : "Add " + (edit.quantity ?? 1)}
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {m === last && m.kind === "review" && m.cart && (
+                <div className="review">
+                  {m.cart.items.map((d) => (
+                    <p key={d.id}>
+                      {d.quantity} × {d.name} · ₹{d.subtotal}
+                    </p>
+                  ))}
+                  <p>
+                    {m.delivery?.address} {m.delivery?.city}
+                  </p>
+                  <h3>Total ₹{m.cart.total}</h3>
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => ask("yes")}
+                  >
+                    {m.warning ? "Yes, acknowledge amount" : "Yes, place order"}
+                  </button>{" "}
+                  <button disabled={busy} onClick={() => ask("no")}>
+                    No
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+          {busy && (
+            <p role="status">
+              <LoaderCircle className="spin" />{" "}
+              {draft || tools.at(-1) || "Connecting…"}
+            </p>
+          )}
+          <div ref={end} />
+          {p && cart.items.length > 0 && last?.kind !== "review" && (
+            <button
+              className="mobileCart primary wide"
+              disabled={busy}
+              onClick={() => run("review")}
+            >
+              Review cart · ₹{cart.total}
+            </button>
+          )}
+          {p && (
+            <form
+              className="composer"
+              onSubmit={(e) => {
+                e.preventDefault();
+                ask(input);
+              }}
+            >
+              <input
+                aria-label="Ask Genie"
+                maxLength={600}
+                value={input}
+                onChange={(e) => type(e.target.value)}
+                placeholder="Ask Genie about food…"
+              />
+              <button
+                disabled={busy || !input.trim()}
+                aria-label="Send"
+                className="primary"
+              >
+                <ArrowUp />
+              </button>
+            </form>
+          )}
+          {!modal && error && <p role="alert">{error}</p>}
+        </section>
+        <aside id="cart">
+          <div className="panel">
+            <h2>
+              <ShoppingBag /> Your cart
+            </h2>
+            {!cart.items.length && (
+              <div className="blank">
+                <ShoppingBag />
+                <h3>Your cart is empty</h3>
+                <p>Choose a dish to start your order.</p>
+              </div>
+            )}
+            {cart.items.map((d) => (
+              <div className="line" key={d.id}>
+                <strong>{d.name}</strong>
+                <p>{d.restaurant.name}</p>
+                <div className="row">
+                  <button
+                    aria-label="Decrease quantity"
+                    disabled={busy}
+                    onClick={() =>
+                      run(
+                        "edit",
+                        d.quantity === 1
+                          ? { action: "remove", dishId: d.id }
+                          : {
+                              action: "set",
+                              dishId: d.id,
+                              quantity: d.quantity - 1,
+                            },
+                      )
+                    }
+                  >
+                    <Minus />
+                  </button>
+                  {d.quantity}
+                  <button
+                    aria-label="Increase quantity"
+                    disabled={busy}
+                    onClick={() =>
+                      run("edit", {
+                        action: "set",
+                        dishId: d.id,
+                        quantity: d.quantity + 1,
+                      })
+                    }
+                  >
+                    <Plus />
+                  </button>
+                  <b>₹{d.price * d.quantity}</b>
+                </div>
+              </div>
+            ))}
+            {cart.budget !== null && (
+              <>
+                <progress value={cart.total} max={cart.budget || 1} />
+                <p>
+                  ₹{cart.remaining} left of ₹{cart.budget}
+                </p>
+              </>
+            )}
+            <h3 className="row">
+              Total <b>₹{cart.total}</b>
+            </h3>
+            {cart.problems.map((x) => (
+              <p role="alert" key={x}>
+                {x}
+              </p>
+            ))}
+            <button
+              className="primary wide"
+              disabled={busy || !cart.items.length || !!cart.problems.length}
+              onClick={() => run("review")}
+            >
+              Review order <ArrowRight />
+            </button>
+            {cart.items.length > 0 && (
+              <button
+                className="wide"
+                disabled={busy}
+                onClick={() => run("edit", { action: "clear" })}
+              >
+                Clear cart
+              </button>
+            )}
+          </div>
+          {order && (
+            <div className="panel">
+              <h3>
+                <Check /> {order.status.replaceAll("_", " ")}
+              </h3>
+              <p>Simulated order · ₹{order.total}</p>
+              <small>{order.id}</small>
+              <button disabled={busy} onClick={() => run("track", order.id)}>
+                Refresh
+              </button>
+              {["PLACED", "ACCEPTED"].includes(order.status) && (
+                <button disabled={busy} onClick={() => run("cancel", order.id)}>
+                  Cancel order
+                </button>
+              )}
+            </div>
+          )}
+          <p className="hint">
+            <Leaf /> We check listed allergens. Kitchen cross-contact is
+            unknown.
+          </p>
+        </aside>
+      </main>
+      {modal && (
+        <div className="shade">
+          <form className="panel dialog" onSubmit={submit}>
+            <button
+              type="button"
+              aria-label="Close"
+              style={{ float: "right" }}
+              onClick={() => dialog("")}
+            >
+              <X />
+            </button>
+            <h2>
+              {modal === "login"
+                ? "Welcome back"
+                : modal === "save"
+                  ? "Your preferences"
+                  : "Create account"}
+            </h2>
+            {modal !== "save" && (
+              <>
+                <label>
+                  Email
+                  <input type="email" name="email" required />
+                </label>
+                <label>
+                  Password
+                  <input
+                    type="password"
+                    name="password"
+                    minLength={8}
+                    required
+                  />
+                </label>
+              </>
+            )}
+            {modal !== "login" && (
+              <>
+                <label>
+                  City
+                  <select name="city" defaultValue={p?.city}>
+                    {[
+                      "Bengaluru",
+                      "Chennai",
+                      "Delhi",
+                      "Mumbai",
+                      "Pune",
+                      "Hyderabad",
+                    ].map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Diet
+                  <select name="diet" defaultValue={p?.diet}>
+                    {["veg", "jain", "eggetarian", "nonveg"].map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Allergens, comma separated
+                  <input
+                    name="allergens"
+                    defaultValue={p?.allergens.join(", ")}
+                    placeholder="peanut, dairy"
+                  />
+                </label>
+                <label>
+                  Budget (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    name="budget"
+                    defaultValue={p?.budget ?? 500}
+                  />
+                </label>
+                <label>
+                  Delivery address
+                  <input
+                    name="address"
+                    required
+                    defaultValue={p?.address ?? ""}
+                  />
+                </label>
+                <details>
+                  <summary>Optional coordinates for ETA</summary>
+                  {["lat", "lng"].map((k) => (
+                    <label key={k}>
+                      {k}
+                      <input
+                        type="number"
+                        step="any"
+                        name={k}
+                        defaultValue={(k === "lat" ? p?.lat : p?.lng) ?? ""}
+                      />
+                    </label>
+                  ))}
+                </details>
+              </>
+            )}
+            {error && <p role="alert">{error}</p>}
+            <button disabled={busy} className="primary wide">
+              {modal === "login" ? "Sign in" : "Save and continue"}
+            </button>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}
