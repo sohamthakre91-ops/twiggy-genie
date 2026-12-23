@@ -51,3 +51,19 @@ Express routes call shared lifecycle logic that checks ownership, advances persi
 1. How can an order catch up after server downtime?
 2. Why advance status before deciding whether to cancel?
 3. What prevents another customer from tracking this order?
+
+## 23 December 2026 · MCP server
+
+The student reported 23/23 passing before MCP. Added the official SDK endpoint and eight typed tools. Authenticated requests route through shared commerce to PostgreSQL. Cloud type checks and 25/25 tests passed including SDK HTTP integration and isolation. Inspector CLI 2.20.0 called all eight locally with a fresh evaluation token. Follow README for reproduction. Render, Genie and intent evaluations are pending.
+
+1. How does an MCP client discover tool inputs and outputs?
+2. How does a stateless transport remember a cart?
+3. Why must direct tool calls use the same safety checks as REST?
+
+## 23 December 2026 · Inspector compatibility
+
+Reproduced three warnings in Inspector 2.20.0. apps/api/mcp.ts now exports explicit alternatives for address and next_transition_at from Zod through the SDK. Added schema and cancellation checks to tests/day1.test.ts. Cloud build and 25 tests passed. Inspector tools/list --strict returned eight tools without warnings.
+
+1. Why keep null distinct from a missing field?
+2. How can valid JSON Schema cause client compatibility warnings?
+3. How do we verify the actual schemas clients receive?

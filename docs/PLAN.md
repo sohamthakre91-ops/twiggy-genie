@@ -48,7 +48,7 @@ Index restaurants by city and cuisine, dishes by restaurant, orders by user and 
 
 ### M3 · MCP
 
-- [ ] Serve authenticated Streamable HTTP at `/mcp`. Define typed inputs and outputs for `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`.
+- [x] Serve authenticated Streamable HTTP at `/mcp`. Define typed inputs and outputs for `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`.
 - [ ] Exercise all eight in MCP Inspector against Render. Test invalid bearer tokens and missing, foreign, altered, expired and replayed confirmations. Two concurrent placements must create at most one order.
 
 ### M4 · Genie

@@ -55,3 +55,13 @@ POST /api/orders returns the order id. Send the same bearer token with GET /api/
 In packages/commerce/lifecycle.ts, advance locks the owner's order and compares PostgreSQL time with next_transition_at. Each minute advances one stage. After three missed minutes a PLACED order reaches OUT_FOR_DELIVERY. This accelerated demo clock is independent of the menu ETA. apps/api/server.ts checks deadlines on startup and after placement, then sleeps until the next due order. Tracking and cancellation also catch up first. Cancellation works through ACCEPTED and stops the timer for that order.
 
 Run npm run build, npm test (23 passes in cloud) and npm start. Restart the old server for new routes. A 400 means check the UUID, 401 means check login and 422 means unavailable order or too late to cancel. Exercise: track after one minute, cancel before minute two and verify the status stays CANCELLED.
+
+## Day 3 · MCP
+
+MCP lets clients discover actions with tools/list and invoke them with tools/call. apps/api/index.ts mounts /mcp. apps/api/mcp.ts authenticates each bearer token and creates a short-lived SDK server bound to that user. Zod schemas describe arguments and results. The same commerce code checks REST and MCP requests. PostgreSQL retains the cart between calls. Tools return JSON text and structuredContent. The order id tracks an order. The confirmation ID authorizes one placement only.
+
+Run npm ci, npm run build, npm test (25 tests), npm start and the README Inspector commands. Exercise: call view_cart, add D2114, and call view_cart again with the same token. Expect ₹272. A new token should show ₹0. For 401 obtain a fresh token. For 403 check the browser origin or use the CLI. For 405 use the Streamable HTTP client.
+
+### MCP portability
+
+A cancelled order has no next event. The required next_transition_at key stays present with null. An active order returns an ISO timestamp. The MCP schema uses anyOf for these alternatives. Likewise a city-only evaluation profile can have a null address. Restart the API before checking tools/list --strict in Inspector.

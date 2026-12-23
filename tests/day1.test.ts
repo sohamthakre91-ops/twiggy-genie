@@ -460,3 +460,111 @@ test("fresh simulator catches up missed transitions after downtime", async () =>
     .expect(200);
   assert.equal(result.body.status, "DELIVERED");
 });
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { once } from "node:events";
+
+test("MCP rejects missing or invalid credentials and unapproved browser origins", async () => {
+  await api.post("/mcp").send({}).expect(401);
+  await api
+    .post("/mcp")
+    .auth("invalid", { type: "bearer" })
+    .send({})
+    .expect(401);
+  await api
+    .post("/mcp")
+    .set("Origin", "https://example.invalid")
+    .send({})
+    .expect(403);
+});
+
+test("official Streamable HTTP client discovers and exercises all eight tools", async (ctx) => {
+  const listener = app(db).listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  ctx.after(() => listener.close());
+  const address = listener.address();
+  assert.ok(address && typeof address !== "string");
+  const endpoint = new URL("http://127.0.0.1:" + address.port + "/mcp");
+  async function connect(t: string) {
+    const client = new Client({ name: "twiggy-test", version: "1" });
+    await client.connect(
+      new StreamableHTTPClientTransport(endpoint, {
+        requestInit: { headers: { Authorization: "Bearer " + t } },
+      }),
+    );
+    ctx.after(() => client.close());
+    return client;
+  }
+  const t = await fresh();
+  const client = await connect(t),
+    other = await connect(await fresh());
+  const { tools } = await client.listTools();
+  assert.equal(tools.length, 8);
+  for (const tool of tools) {
+    assert.equal(tool.inputSchema.type, "object");
+    assert.equal(tool.outputSchema?.type, "object");
+    assert.doesNotMatch(
+      JSON.stringify(tool.outputSchema),
+      /"type":\[/,
+      tool.name,
+    );
+  }
+  async function call(
+    name: string,
+    args: Record<string, unknown> = {},
+    who = client,
+  ) {
+    const result = await who.callTool({ name, arguments: args });
+    assert.ok(
+      !result.isError,
+      name + " failed: " + JSON.stringify(result.content).slice(0, 120),
+    );
+    assert.ok(result.structuredContent);
+    return result.structuredContent as Record<string, unknown>;
+  }
+  async function reject(
+    name: string,
+    args: Record<string, unknown>,
+    who = client,
+  ) {
+    const result = await who.callTool({ name, arguments: args });
+    assert.equal(result.isError, true);
+  }
+  const search = await call("search_restaurants", {
+    q: "Mysore Masala Dosa",
+    maxPrice: 299,
+  });
+  assert.ok(Array.isArray(search.results) && search.results.length > 0);
+  const menu = await call("get_menu", { restaurantId: "R001" });
+  assert.ok(JSON.stringify(menu).includes("D0001"));
+  for (const dishId of ["D0002", "D0010", "D0301"])
+    await reject("add_to_cart", { dishId });
+  await reject("add_to_cart", { dishId: "D2114", quantity: 0 });
+  assert.equal((await call("add_to_cart", { dishId: "D2114" })).total, 272);
+  await reject("add_to_cart", { dishId: "D2114" });
+  assert.equal((await call("view_cart")).total, 272);
+  assert.equal((await call("view_cart", {}, other)).total, 0);
+  await reject("place_order", { confirmed: true });
+  const { confirmationId } = await call("preview_order");
+  assert.equal(typeof confirmationId, "string");
+  const consent = { confirmationId, confirmed: true };
+  await reject("place_order", consent, other);
+  const placed = await call("place_order", consent);
+  assert.equal(placed.status, "PLACED");
+  await reject("place_order", consent);
+  const ref = { orderId: placed.id };
+  await reject("track_order", ref, other);
+  assert.equal((await call("track_order", ref)).total, 272);
+  const cancelled = await call("cancel_order", ref);
+  assert.equal(cancelled.status, "CANCELLED");
+  assert.equal(cancelled.next_transition_at, null);
+  await put(t, { ...profile, budget: 3000 });
+  await call("add_to_cart", { dishId: "D2114", quantity: 8 });
+  const warning = await call("preview_order");
+  assert.ok(warning.warning && !warning.confirmationId);
+  assert.ok(
+    (await call("preview_order", { answer: "yes", acknowledgeHighValue: true }))
+      .confirmationId,
+  );
+});

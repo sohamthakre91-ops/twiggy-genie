@@ -1,3 +1,4 @@
+import { mountMcp } from "./mcp.ts";
 import express, { type ErrorRequestHandler } from "express";
 import {
   shop,
@@ -18,6 +19,7 @@ export function app(db: DB, wakeSimulator: () => void = () => {}) {
     next();
   });
   api.use(express.json({ limit: "16kb" }));
+  mountMcp(api, db, wakeSimulator);
   api.post("/api/signup", async (req, res) => {
     res.status(201).json(await service.signup(req.body));
   });

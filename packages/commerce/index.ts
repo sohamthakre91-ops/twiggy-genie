@@ -121,6 +121,6 @@ async function saveProfile(
   return rows[0];
 }
 export { ZodError } from "zod";
-export { shop, ShopError } from "./shop.ts";
-export { checkout } from "./checkout.ts";
+export { shop, ShopError, filters, edit } from "./shop.ts";
+export { checkout, placeInput } from "./checkout.ts";
 export { lifecycle } from "./lifecycle.ts";
