@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { transaction, type DB } from "@twiggy/db";
@@ -299,7 +300,223 @@ export function shop(db: DB) {
       });
     return { cities, city, local, restaurants };
   }
-  return { search, cart, browse };
+  async function memory(user: string) {
+    const { rows } = await db.query<{ dish_id: string; times: number }>(
+      `SELECT i.dish_id,count(*)::int times FROM order_items i JOIN orders o ON o.id=i.order_id
+       WHERE o.user_id=$1 AND o.status='DELIVERED' GROUP BY i.dish_id ORDER BY times DESC,i.dish_id`,
+      [user],
+    );
+    if (!rows.length) return { usual: [] };
+    const candidates = (await browse(user, {})).restaurants.flatMap((r) =>
+      r.dishes
+        .filter((d) => !d.blocked)
+        .map((d) => ({
+          id: d.id,
+          name: d.name,
+          restaurant: r.name,
+          price: d.price,
+          allergens: d.allergens,
+        })),
+    );
+    return {
+      usual: rows
+        .flatMap((row) => {
+          const dish = candidates.find((d) => d.id === row.dish_id);
+          return dish ? [{ ...dish, times: row.times }] : [];
+        })
+        .slice(0, 3),
+    };
+  }
+  // A link grants access to a draft only. Never return private cart/profile details to guests.
+  async function group(user: string, raw: unknown) {
+    const invite = z.string().regex(/^[a-f0-9]{64}$/);
+    const input = z
+      .discriminatedUnion("op", [
+        z.strictObject({ op: z.literal("create") }),
+        z.strictObject({ op: z.enum(["view", "close"]), invite }),
+        z.strictObject({
+          op: z.literal("change"),
+          invite,
+          dishId,
+          delta: z.union([z.literal(1), z.literal(-1)]),
+        }),
+        z.strictObject({
+          op: z.literal("merge"),
+          invite,
+          revision: z.int().nonnegative(),
+        }),
+      ])
+      .parse(raw);
+    const key =
+      input.op === "create" ? randomBytes(32).toString("hex") : input.invite;
+    const hash = createHash("sha256").update(key).digest("hex");
+    return transaction(db, async (client) => {
+      if (input.op === "create") {
+        await client.query(
+          "DELETE FROM group_baskets WHERE host=$1 OR expires_at<=now()",
+          [user],
+        );
+        const created = await client.query(
+          `INSERT INTO group_baskets(invite_hash,host,cart_id,restaurant_id)
+          SELECT $1,user_id,id,restaurant_id FROM carts WHERE user_id=$2 AND status='active' AND restaurant_id IS NOT NULL`,
+          [hash, user],
+        );
+        if (!created.rowCount)
+          throw new ShopError("Add one dish to your cart first.");
+      }
+      const {
+        rows: [room],
+      } = await client.query(
+        `SELECT * FROM group_baskets WHERE invite_hash=$1 AND expires_at>now() FOR UPDATE`,
+        [hash],
+      );
+      if (!room) throw new ShopError("This group link is closed or expired.");
+      const host = room.host === user;
+      const end = () =>
+        client.query("DELETE FROM group_baskets WHERE invite_hash=$1", [hash]);
+      if (input.op === "close" || input.op === "merge") {
+        if (!host) throw new ShopError("Only the host can do that.");
+        if (input.op === "close") {
+          await end();
+          return { closed: true };
+        }
+        if (input.op === "merge" && input.revision !== room.revision)
+          throw new ShopError("Basket changed. Refresh and review again.");
+      }
+      const owner = await customer(client, room.host, true);
+      const {
+        rows: [cart],
+      } = await client.query(
+        `SELECT * FROM carts WHERE id=$1 AND status='active' AND restaurant_id=$2 FOR UPDATE`,
+        [room.cart_id, room.restaurant_id],
+      );
+      if (!cart) throw new ShopError("Host cart changed. Start a new group.");
+      const { rows: ids } = await client.query(
+        "SELECT id FROM dishes WHERE restaurant_id=$1",
+        [room.restaurant_id],
+      );
+      const dishes = await catalogue(
+        client,
+        owner,
+        ids.map((d) => d.id),
+      );
+      const restaurant = dishes[0].restaurant;
+      const member = host ? owner : await customer(client, user);
+      const checkCity = (p: Profile) => {
+        if (p.city.toLowerCase() !== restaurant.city.toLowerCase())
+          throw new ShopError("Choose the same delivery city as the host.");
+      };
+      checkCity(owner);
+      checkCity(member);
+      const constraints = rules(owner, {}, cart);
+      const permitted = (d: (typeof dishes)[number], p: Profile) =>
+        !violation(d, restaurant, d.eta, constraints) &&
+        !violation(d, restaurant, d.eta, rules(p, {}));
+      const menu = dishes
+        .filter((d) => permitted(d, member))
+        .map(({ id, name, price, allergens, veg_type }) => ({
+          id,
+          name,
+          price,
+          allergens,
+          veg_type,
+        }))
+        .sort((a, b) => a.price - b.price);
+      if (input.op === "change") {
+        if (input.delta === 1) {
+          if (!menu.some((d) => d.id === input.dishId))
+            throw new ShopError("Dish unavailable for this group.");
+          const added = await client.query(
+            `INSERT INTO group_choices VALUES($1,$2,$3,1) ON CONFLICT(invite_hash,member,dish_id)
+            DO UPDATE SET quantity=group_choices.quantity+1 WHERE group_choices.quantity<10`,
+            [hash, user, input.dishId],
+          );
+          if (!added.rowCount)
+            throw new ShopError("Maximum 10 portions per person per dish.");
+        } else {
+          const removed = await client.query(
+            "DELETE FROM group_choices WHERE invite_hash=$1 AND member=$2 AND dish_id=$3 AND quantity=1",
+            [hash, user, input.dishId],
+          );
+          if (!removed.rowCount)
+            await client.query(
+              "UPDATE group_choices SET quantity=quantity-1 WHERE invite_hash=$1 AND member=$2 AND dish_id=$3",
+              [hash, user, input.dishId],
+            );
+        }
+        await client.query(
+          "UPDATE group_baskets SET revision=revision+1 WHERE invite_hash=$1",
+          [hash],
+        );
+        room.revision++;
+      }
+      const { rows } = await client.query(
+        `SELECT g.member,g.quantity,d.id,d.name,d.price FROM group_choices g JOIN dishes d ON g.dish_id=d.id WHERE invite_hash=$1 ORDER BY d.id`,
+        [hash],
+      );
+      const total = rows.reduce((n, r) => n + r.price * r.quantity, 0);
+      const items = rows.map(({ member: who, ...r }) => ({
+        ...r,
+        mine: who === user,
+      }));
+      if (
+        input.op === "merge" ||
+        (input.op === "change" && input.delta === 1)
+      ) {
+        const current = await lockedCart(client, room.host);
+        if (
+          current.problems.length ||
+          (current.remaining !== null && total > current.remaining)
+        )
+          throw new ShopError("Check host cart or remaining budget.");
+        if (rows.length > 30) throw new ShopError("Group basket is full.");
+        const mine = rows
+          .filter((r) => r.member === user)
+          .reduce((n, r) => n + r.price * r.quantity, 0);
+        if (member.budget !== null && mine > member.budget)
+          throw new ShopError("Over your budget.");
+      }
+      if (input.op === "merge") {
+        if (!rows.length) throw new ShopError("The group basket is empty.");
+        let updated;
+        for (const row of rows) {
+          const p = await customer(client, row.member);
+          checkCity(p);
+          const d = dishes.find((x) => x.id === row.id);
+          if (
+            !d ||
+            !permitted(d, p) ||
+            (p.budget !== null &&
+              rows
+                .filter((r) => r.member === row.member)
+                .reduce((n, r) => n + r.quantity * r.price, 0) > p.budget)
+          )
+            throw new ShopError(
+              "A guest's restrictions changed. Review the basket.",
+            );
+          updated = await lockedCart(client, user, {
+            action: "add",
+            dishId: row.id,
+            quantity: row.quantity,
+          });
+        }
+        await end();
+        return { closed: true, cart: updated };
+      }
+      return {
+        host,
+        invite: key,
+        restaurant: restaurant.name,
+        city: restaurant.city,
+        expires: room.expires_at,
+        revision: room.revision,
+        menu,
+        items,
+        total,
+      };
+    });
+  }
+  return { search, cart, browse, memory, group };
 }
 
 // Caller holds the transaction until all edits or checkout writes finish.

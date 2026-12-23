@@ -123,3 +123,16 @@ Reproduced the missing build tools on 69d24ee with a clean web-only install. Dec
 1. Why did a full install hide the issue?
 2. What provides the types for process.env?
 3. Why commit the lockfile with package.json?
+
+## 23 Dec 2026 · Voice, Hinglish, personal history and groups
+
+Voice fills editable text so a recognition mistake cannot submit an order. In apps/web/app/bonus.tsx and page.tsx the user controls recording, sending and playback. apps/web/lib/agent.ts normalizes common phrases such as “300 ke andar” to a strict ₹299 ceiling. The Genie route forwards signed-in requests to apps/api/index.ts. In packages/commerce/shop.ts memory filters delivered history against today's restrictions. Group changes use the two new packages/db/schema.sql tables. A revision is a change counter. If a friend adds something after review, the host must refresh before merging.
+
+From the root run npm run build and npm test. Both passed (38 tests including day1 and genie), as did npm run build -w apps/web. Local Chromium with two accounts verified ₹92 + ₹92 = ₹184 before checkout, guest width 360px. Speech input/output used simulated browser APIs. Real audio, Groq and hosted rollout remain unverified for this patch.
+
+Run npm run db:setup against your configured database before rollout. Start npm start and npm run dev -w apps/web separately. Try a demo on localhost:3000. Allow microphone access or type. If group tables are missing, check the database used by setup and the API. Exercise: invite an incognito guest, change the basket and try merging without refreshing. Expect rejection for a stale revision.
+
+Judge questions
+1. Why does speech recognition fill the composer before sending?
+2. How do we keep an old favourite from bypassing a new allergy?
+3. How do we prevent a late guest edit from changing what the host approved?

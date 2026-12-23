@@ -9,3 +9,7 @@
 ## Boundaries
 
 Render hosts Express and MCP. Neon holds persistent state. Vercel hosts the Next.js app. A cold start can delay the first tool call. Groq retries are bounded. Basic mode helps test the commerce path independently. A valid confirmation proves server-side preview and matching state. An external MCP client is responsible for honestly collecting human consent.
+
+## Optional web features
+
+Browser speech fills the editable composer. Speech synthesis reads replies on demand. Common Hindi and Roman Hindi phrases are normalized before planning. Explicit preview consent remains separate. The Next.js session proxy calls authenticated Express POST /api/memory and /api/group. Memory ranks the current user’s delivered dishes and intersects them with eligible browse results. Group links carry a random invite in a URL fragment. PostgreSQL stores its digest, owner, cart, restaurant, expiry and draft revision. The service locks the basket, checks membership by authenticated contributor for edits, and restricts merge to the host with the reviewed revision. Merge rechecks profiles and calls the shared cart mutation in one transaction, then deletes the basket. Regular checkout still runs through MCP.

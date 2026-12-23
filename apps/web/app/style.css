@@ -1125,3 +1125,74 @@ progress {
     width: 100%;
   }
 }
+.extras,
+.party,
+.party form,
+.startParty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.extras,
+.startParty {
+  margin: 14px 0;
+}
+.extras button,
+.extras select,
+.party button,
+.startParty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  border-radius: 24px;
+  padding: 8px 14px;
+  background: #eff1dc;
+  color: #164227;
+  border: 1px solid #dce4c8;
+  font: inherit;
+  font-size: 14px;
+}
+.extras svg,
+.startParty svg {
+  width: 17px;
+}
+.extras small,
+.party small {
+  flex-basis: 100%;
+  line-height: 1.5;
+  color: #465a49;
+}
+.party {
+  margin: 18px 0;
+  padding: 18px;
+  border-radius: 20px;
+  background: #fffdf8;
+  border: 1px solid #dedbcd;
+  overflow-wrap: anywhere;
+}
+.party legend {
+  font: bold 20px Georgia;
+  color: #154423;
+}
+.party input,
+.party select {
+  width: 100%;
+  min-width: 0;
+  background: white;
+  border: 1px solid #dedbcd;
+  padding: 10px;
+  border-radius: 12px;
+  color: #173e24;
+}
+.party form,
+.party div,
+.party strong {
+  width: 100%;
+}
+.party .primary {
+  color: white;
+  background: #c44500;
+}

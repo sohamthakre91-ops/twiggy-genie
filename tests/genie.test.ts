@@ -124,3 +124,17 @@ test("alternative search keeps price per portion, allergens and ETA without edit
     "search_restaurants",
   ]);
 });
+test("Hinglish constraints, voice transcripts and edits", () => {
+  const expected = basic("spicy veg under 300 in 30 min no peanuts");
+  assert.deepEqual(
+    basic("300 ke andar teekha veg 30 min mein, bina moongfali ke"),
+    expected,
+  );
+  assert.deepEqual(basic("तीखा वेज ३०० से कम ३० मिनट में बिना मूंगफली"), expected);
+  assert.deepEqual(basic("isko do kar do"), {
+    action: "quantity",
+    quantity: 2,
+  });
+  assert.equal(basic("kam teekha").action, "less_spicy");
+  assert.equal(basic("peanut nahi").allergens?.[0], "peanut");
+});

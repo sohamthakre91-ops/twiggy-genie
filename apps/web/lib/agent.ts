@@ -162,9 +162,40 @@ export async function interpret(text: string, count: number) {
   };
 }
 
-export function basic(text: string): Plan {
-  const t = text
+function normalize(text: string) {
+  return text
     .toLowerCase()
+    .trim()
+    .replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 2406))
+    .replace(/(?:कम तीखा|kam (?:teekha|tikha))/g, "less spicy")
+    .replace(/तीखा|\b(?:teekh[ai]|tikh[ai]|masaledar)\b/g, "spicy")
+    .replace(/शाकाहारी|वेज|\bshakahari\b/g, "veg")
+    .replace(/मिनट|\bmint\b/g, "min")
+    .replace(
+      /(?:₹|rs\.?\s*)?(\d+)\s*(?:rupaye|rupees|रुपये|rs)?\s*(?:ke andar|से कम|के अंदर|se kam|se kum)/g,
+      "under $1",
+    )
+    .replace(
+      /मूंगफली|मूँगफली|\b(?:moongfali|mungfali|moongphali|mungphali)\b/g,
+      "peanut",
+    )
+    .replace(/दूध|\bdoodh\b/g, "dairy")
+    .replace(/अंडा|\banda\b/g, "egg")
+    .replace(/बिना|\bbina\b/g, "without")
+    .replace(
+      /(peanuts?|dairy|egg|soy|gluten|tree nut|shellfish)\s+(?:nahi+n?|nhi|mat|नहीं)/g,
+      "no $1",
+    )
+    .replace(
+      /^(?:isko |quantity )?(do|two|2|दो|ek|teen|एक|तीन) (?:kar do|kardo|karo|कर दो)[.!।]?$/,
+      (_, n) =>
+        "make it " +
+        (["ek", "एक"].includes(n) ? 1 : ["teen", "तीन"].includes(n) ? 3 : 2),
+    )
+    .replace(/^(?:cart dikhao|order dikhao|कार्ट दिखाओ)$/, "review");
+}
+export function basic(text: string): Plan {
+  const t = normalize(text)
     .trim()
     .replace(/\bdo\s+not\s+order\b/g, "stop");
   const p: Plan = { action: "find" };
@@ -266,13 +297,16 @@ export async function chat(
 ): Promise<Reply> {
   const cart = await call<Cart>("view_cart");
   const local = basic(text);
+  const hindi =
+    normalize(text) !== text.trim().toLowerCase() ||
+    /chahiye|dikhao|batao/i.test(text);
   const prior = previous ? plan.parse(previous) : undefined;
   const mode = process.env.GROQ_API_KEY ? "groq" : "basic";
   let parsed: Plan = local,
     usage: Reply["usage"];
   if (mode === "groq") {
     try {
-      const ai = await interpret(text, cart.items.length);
+      const ai = await interpret(normalize(text), cart.items.length);
       usage = ai.usage;
       parsed = {
         ...ai.parsed,
@@ -444,7 +478,9 @@ export async function chat(
           ? `No match for ${quantity} portions within ₹${ceiling} (₹${Math.floor(ceiling / quantity)} each). Would you like fewer portions?`
           : query.cuisine === "Desserts"
             ? "No matching dessert in your city with those restrictions. Would you like a snack instead?"
-            : "No eligible match with those preferences. Would you like a different dish?",
+            : hindi
+              ? "In sharton mein kuch nahi mila. Koi aur dish dekhein?"
+              : "No eligible match with those preferences. Would you like a different dish?",
     };
   return {
     ...meta,
@@ -454,7 +490,9 @@ export async function chat(
     text: alternative
       ? `No matching biryani. Here are other ${ingredient} dishes for ${quantity} portion(s). Choose one to add it.`
       : quantity === 1
-        ? "Here are my picks for you."
+        ? hindi
+          ? "Yeh options mile. Cart mein kya add karein?"
+          : "Here are my picks for you."
         : "These options are for " + quantity + " portions.",
   };
 }

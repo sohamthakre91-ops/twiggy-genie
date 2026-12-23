@@ -708,3 +708,63 @@ test("Explore lists the complete six-city catalogue while enforcing profile and 
       if (r.id !== "R085") assert.ok(d.blocked);
     }
 });
+
+const group = (t: string, b: object) =>
+  api.post("/api/group").auth(t, { type: "bearer" }).send(b);
+test("shared draft requires host review, checks budget and merges once", async () => {
+  const h = await fresh(),
+    g = await fresh();
+  await put(h, { ...profile, budget: 1000 });
+  await add(h, "D2114").expect(200);
+  const { invite } = (await group(h, { op: "create" }).expect(200)).body;
+  const v = (await group(g, { op: "view", invite }).expect(200)).body;
+  assert.equal(v.host, false);
+  assert.equal(v.address, undefined);
+  const edit = { op: "change", invite, dishId: "D2114", delta: 1 };
+  await group(g, edit).expect(200);
+  await group(g, edit).expect(422);
+  assert.equal((await cart(h)).body.total, 272);
+  const merge = { op: "merge", invite, revision: 1 };
+  await group(g, merge).expect(422);
+  await group(h, { ...merge, revision: 0 }).expect(422);
+  await put(g, { ...profile, budget: 1 });
+  await group(h, merge).expect(422);
+  await put(g, profile);
+  assert.deepEqual(
+    (await Promise.all([group(h, merge), group(h, merge)]))
+      .map((r) => r.status)
+      .sort(),
+    [200, 422],
+  );
+  assert.equal((await cart(h)).body.total, 544);
+  assert.equal((await cart(g)).body.total, 0);
+  await group(g, edit).expect(422);
+});
+test("only delivered dishes eligible today appear in personal memory", async () => {
+  const { t, id } = await placed();
+  const memory = async (token: string) =>
+    (await api.post("/api/memory").auth(token, { type: "bearer" }).expect(200))
+      .body.usual;
+  assert.deepEqual(await memory(t), []);
+  await overdue(id, 120);
+  await track(t, id);
+  assert.equal((await memory(t))[0].id, "D2114");
+  assert.deepEqual(await memory(await fresh()), []);
+  await put(t, { ...profile, budget: 1 });
+  assert.deepEqual(await memory(t), []);
+});
+
+test("group links expire and guests cannot discard the basket", async () => {
+  const h = await ready(),
+    g = await fresh();
+  const { invite } = (await group(h, { op: "create" }).expect(200)).body;
+  await group(g, { op: "close", invite }).expect(422);
+  await group(g, { op: "view", invite }).expect(200);
+  await db.query(
+    "UPDATE group_baskets SET expires_at=now()-interval '1 second'",
+  );
+  await group(h, { op: "view", invite }).expect(422);
+  await group(g, { op: "change", invite, dishId: "D2114", delta: 1 }).expect(
+    422,
+  );
+});

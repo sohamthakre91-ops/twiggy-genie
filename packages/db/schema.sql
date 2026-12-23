@@ -68,3 +68,20 @@ CREATE TABLE IF NOT EXISTS order_items (
   quantity int NOT NULL CHECK(quantity>0), unit_price int NOT NULL CHECK(unit_price>0),
   PRIMARY KEY(order_id,dish_id)
 );
+
+CREATE TABLE IF NOT EXISTS group_baskets (
+  invite_hash text PRIMARY KEY,
+  host uuid NOT NULL UNIQUE REFERENCES users,
+  cart_id uuid NOT NULL,
+  restaurant_id text NOT NULL REFERENCES restaurants,
+  expires_at timestamptz NOT NULL DEFAULT now()+interval '30 minutes',
+  revision int NOT NULL DEFAULT 0,
+  FOREIGN KEY(cart_id,host) REFERENCES carts(id,user_id)
+);
+CREATE TABLE IF NOT EXISTS group_choices (
+  invite_hash text REFERENCES group_baskets ON DELETE CASCADE,
+  member uuid REFERENCES users,
+  dish_id text REFERENCES dishes,
+  quantity int NOT NULL CHECK(quantity BETWEEN 1 AND 10),
+  PRIMARY KEY(invite_hash,member,dish_id)
+);

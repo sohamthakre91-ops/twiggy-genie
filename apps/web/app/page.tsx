@@ -1,4 +1,5 @@
 "use client";
+import { Group, Voice, Usual } from "./bonus";
 import { Tracker } from "./delivery";
 import { acceptUpdate, finished } from "../lib/tracking";
 import Explore from "./explore";
@@ -310,7 +311,10 @@ export default function Home() {
   function ask(text: string) {
     if (!text.trim() || busy) return;
     type("");
-    if (/^yes[.!]?$/i.test(text.trim()) && last?.kind === "review") {
+    if (
+      /^(yes|haan|हाँ|हां)[.!।]?$/i.test(text.trim()) &&
+      last?.kind === "review"
+    ) {
       if (last.warning) return run("ack", {}, text);
       if (last.confirmationId)
         return run(
@@ -319,7 +323,7 @@ export default function Home() {
           text,
         );
     }
-    if (/^no[.!]?$/i.test(text.trim())) {
+    if (/^(no|nahi|nahin|नहीं)[.!।]?$/i.test(text.trim())) {
       set((m) => [
         ...m,
         {
@@ -381,13 +385,33 @@ export default function Home() {
           ) : (
             <button onClick={() => dialog("login")}>Sign in</button>
           )}
-          <a href="#cart">
+          <a
+            href="#cart"
+            onClick={(e) => {
+              e.preventDefault();
+              document.getElementById("cart")?.scrollIntoView();
+            }}
+          >
             <ShoppingBag /> {cart.items.length}
           </a>
         </div>
       </header>
       <main>
         <section className={messages.length ? "chat" : "home"}>
+          <Group
+            signed={!!p}
+            send={send}
+            canStart={!!cart.items.length}
+            busy={busy}
+            lock={setBusy}
+            merged={(v) => {
+              setCart(v);
+              set([]);
+              fail("");
+              browse(false);
+              document.getElementById("cart")?.scrollIntoView();
+            }}
+          />
           {order && p && (
             <Tracker
               key={order.id}
@@ -593,6 +617,7 @@ export default function Home() {
                   </button>
                 </form>
               )}
+              {p && <Voice fill={type} last={last} busy={busy} />}
               {p && !messages.length && (
                 <>
                   <div className="quick">
@@ -603,6 +628,14 @@ export default function Home() {
                       </button>
                     ))}
                   </div>
+                  <Usual
+                    key={JSON.stringify([cart.revision, order?.status, p])}
+                    send={send}
+                    busy={busy}
+                    add={(dishId) =>
+                      run("edit", { action: "add", dishId, quantity: 1 })
+                    }
+                  />
                   <div id="picks" className="row">
                     <h2>Picked for you in {p.city}</h2>
                     {picks.length > 2 && (

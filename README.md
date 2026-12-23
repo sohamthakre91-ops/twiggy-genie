@@ -83,3 +83,11 @@ The browser opens a same-origin EventSource at /api/tracking?id=ORDER_UUID. The 
 1. Push the API and web changes together. Confirm Render has deployed the same commit on main. Use the repository root, Node 24, npm ci --include=dev && npm run build, and npm start. Leave DATABASE_URL on Render.
 2. Import the GitHub repo into Vercel Hobby. Select Next.js, Node 24, apps/web as Root Directory and include files outside the root directory. Use the standard build and install settings. Set TWIGGY_API_URL to the public HTTPS Render origin without a trailing slash, GROQ_MODEL to openai/gpt-oss-120b and GROQ_API_KEY privately. Do not use NEXT_PUBLIC_ for secrets.
 3. Verify the production URL in a private window. Try a demo, check Explore, add a dish, review and explicitly confirm. Reload after acceptance and verify progress up to delivery. On a second order cancel before preparation. Verify that the hosted service displays the Groq mode and responds to a chat prompt.
+
+## Try voice, Hinglish, favourites and group ordering
+
+Run `npm run db:setup` before upgrading the API to create the two group tables. No additional keys are needed.
+
+- On HTTPS or localhost, choose English or Hindi and press Speak. The browser may process speech online. Check and send the transcript yourself. Read aloud uses device voices. Type if unsupported. Try “teekha veg 300 ke andar, bina moongfali ke” or “isko do kar do” with a single cart line. Language coverage is partial. Check the preview before sending yes or haan.
+- Use a returning account. After delivery, open Order to see up to three eligible past dishes. A new demo starts with no history.
+- Add a dish, start a group and send the private 30-minute invite to a friend in the same city. Use separate browser profiles to demo. Anyone signed in with the link can see the draft and contribute at that restaurant. Refresh basket, inspect the additions and move them to the host cart. Only the host checks out. Guest restrictions apply to their own picks. Never assume another guest’s dish is safe to share.

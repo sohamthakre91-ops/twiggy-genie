@@ -40,6 +40,12 @@ export function app(db: DB, wakeSimulator: () => void = () => {}) {
   const store = shop(db);
   const owner = (req: express.Request) =>
     service.authenticate(req.headers.authorization);
+  api.post("/api/group", async (req, res) => {
+    res.json(await store.group(await owner(req), req.body));
+  });
+  api.post("/api/memory", async (req, res) => {
+    res.json(await store.memory(await owner(req)));
+  });
   api.post("/api/restaurants/browse", async (req, res) => {
     res.json(await store.browse(await owner(req), req.body ?? {}));
   });

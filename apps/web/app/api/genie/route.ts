@@ -71,6 +71,18 @@ export async function POST(req: NextRequest) {
       return out;
     }
     if (!token) return respond({ error: "Sign in first" }, 401);
+    if (action === "memory" || action === "group") {
+      const r = await fetch(base + "/api/" + action, {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(action === "group" ? data : {}),
+      });
+      return respond(await r.json(), r.status);
+    }
     if (action === "browse") {
       const r = await fetch(base + "/api/restaurants/browse", {
         method: "POST",
