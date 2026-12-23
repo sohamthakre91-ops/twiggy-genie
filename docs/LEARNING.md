@@ -102,3 +102,6 @@ Browse reads one city at a time. The React page filters results and shows six at
 
 ### 2026-12-23 · G3 tracking
 The simulator changes the stored order. Next.js reads track_order through MCP and sends changes over one-way SSE to React. The timer and rider show approximate progress. Only the server can mark delivery. Try reloading after acceptance. If a stream drops, wait for reconnect or click Refresh. Never put a bearer token in the URL.
+
+### 2026-12-23 · Build dependencies
+A workspace can be installed separately. Declare the tools that Next.js needs in that workspace. TypeScript checks the server code and @types/node describes globals such as process. After pushing, inspect the new deployment for the TypeScript completion line.

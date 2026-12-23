@@ -116,3 +116,10 @@ Added apps/web/app/api/tracking/route.ts, delivery.tsx, lib/tracking.ts and test
 1. Why use SSE for one-way updates?
 2. How does a page reload recover the latest order safely?
 3. Why can't the animation decide that an order was delivered?
+
+## 2026-12-23 · Vercel workspace build fix
+Reproduced the missing build tools on 69d24ee with a clean web-only install. Declared TypeScript and Node types in apps/web/package.json and synchronized package-lock.json. A fresh npm ci --workspace apps/web followed by npm run build -w apps/web passed locally, including both API routes. Hosted deployment remains pending.
+
+1. Why did a full install hide the issue?
+2. What provides the types for process.env?
+3. Why commit the lockfile with package.json?
