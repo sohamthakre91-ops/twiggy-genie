@@ -1,11 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { generateText, tool } from "ai";
+import { generateText, tool, Output } from "ai";
 import { groq } from "@ai-sdk/groq";
 import { z } from "zod";
 
 export const base = process.env.TWIGGY_API_URL || "http://127.0.0.1:3001";
-export const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+export const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 export type Dish = {
   id: string;
   name: string;
@@ -64,6 +64,7 @@ export type Reply = {
   order?: { id: string; status: string; total: number };
   delivery?: { city: string; address: string | null };
   usage?: { input: number; output: number };
+  planRejected?: boolean;
   mode?: string;
   context?: Plan;
 };
@@ -72,54 +73,91 @@ export class UserError extends Error {}
 // Short messages only. Never send catalogue text, credentials or addresses to the model.
 export function groqFailure(error: unknown): string {
   // Never forward provider bodies, headers, prompts or exception messages.
-  const e = error as { lastError?: unknown; statusCode?: number; name?: string;
-    data?: { error?: { code?: string } } } | undefined;
+  const e = error as
+    | {
+        lastError?: unknown;
+        statusCode?: number;
+        name?: string;
+        data?: { error?: { code?: string } };
+      }
+    | undefined;
   if (e?.lastError && e.lastError !== error) return groqFailure(e.lastError);
   const status = e?.statusCode;
   const code = e?.data?.error?.code;
-  if (status === 401) return "Groq 401. Check GROQ_API_KEY in apps/web/.env.local and restart Next.js.";
+  if (status === 401)
+    return "Groq 401. Check GROQ_API_KEY in apps/web/.env.local and restart Next.js.";
   if (status === 403) return "Groq 403. Check project and model permissions.";
-  if (status === 429) return "Groq 429. Rate limit reached. Wait before retrying.";
-  if (status === 404 || code === "model_decommissioned" || code === "model_not_found")
+  if (status === 429)
+    return "Groq 429. Rate limit reached. Wait before retrying.";
+  if (
+    status === 404 ||
+    code === "model_decommissioned" ||
+    code === "model_not_found"
+  )
     return "Groq model unavailable. Check GROQ_MODEL against your active Groq models.";
-  if (code === "tool_use_failed" || e?.name === "AI_InvalidToolInputError" || e?.name === "ZodError")
+  if (
+    code === "tool_use_failed" ||
+    e?.name === "AI_InvalidToolInputError" ||
+    e?.name === "AI_NoObjectGeneratedError" ||
+    e?.name === "ZodError"
+  )
     return "Groq returned an invalid meal plan. Try a shorter request.";
-  if (status === 400) return "Groq 400. Request rejected. Check model support for tool calling.";
+  if (status === 400)
+    return "Groq 400. Request rejected. Check model support for tool calling.";
   if (status && status >= 500) return "Groq service error. Retry shortly.";
   return "Groq request failed. Check network and SDK configuration.";
 }
 
-async function interpret(text: string, count: number, retry = false) {
-  try {
-    return await requestPlan(text, count, retry);
-  } catch (error) {
-    if (!retry && groqFailure(error).startsWith("Groq returned an invalid"))
-      return requestPlan(text, count, true);
-    throw error;
-  }
-}
-
-async function requestPlan(text: string, count: number, retry: boolean) {
-  const result = await generateText({
+export async function interpret(text: string, count: number) {
+  const system =
+    "Choose a meal search or cart intent. q is a short exact dish or restaurant substring, omit for broad preferences. Only list excluded allergens. Budget is inclusive INR, under 300 means 299. Spicy means minSpice 4. Quantity action edits an existing line. For unclear requests choose clarify. Never authorize orders. Omit unknown fields. Never use null.";
+  const common = {
     model: groq(model),
     temperature: 0,
-    maxRetries: retry ? 0 : 2,
-    maxOutputTokens: 300,
-    system:
-      "Choose a meal search or cart intent. q is a short exact dish or restaurant substring, omit for broad preferences. Only list excluded allergens. Budget is inclusive INR, under 300 means 299. Spicy means minSpice 4. Quantity action edits an existing line. For unclear requests choose clarify. Never authorize orders. Omit unknown fields. Never use null." +
-      (retry ? " Use only required action and confidently known filters. Use integer numbers and exact enum values." : ""),
+    maxOutputTokens: 768,
     prompt: JSON.stringify({ cartLines: count, text }),
-    tools: {
-      intent: tool({ description: "Select one intent", inputSchema: plan }),
-    },
-    toolChoice: "required",
+  };
+  let firstUsage;
+  try {
+    const result = await generateText({
+      ...common,
+      system,
+      maxRetries: 2,
+      tools: {
+        intent: tool({ description: "Select one intent", inputSchema: plan }),
+      },
+      toolChoice: "required",
+    });
+    firstUsage = result.usage;
+    return {
+      parsed: plan.parse(result.toolCalls[0]?.input),
+      usage: {
+        input: result.usage.inputTokens ?? 0,
+        output: result.usage.outputTokens ?? 0,
+      },
+    };
+  } catch (error) {
+    const message = groqFailure(error);
+    if (!/^Groq (400|returned an invalid)/.test(message)) throw error;
+  }
+  // Retry interpretation only. Never retry cart edits or order placement here.
+  const fallback = await generateText({
+    ...common,
+    maxRetries: 0,
+    output: Output.json(),
+    system:
+      system +
+      " Return one JSON object matching this schema: " +
+      JSON.stringify(z.toJSONSchema(plan).properties) +
+      " Include action. Use quantity for the number of portions and find for a new search.",
   });
-  const parsed = plan.parse(result.toolCalls[0]?.input);
   return {
-    parsed,
+    parsed: plan.parse(fallback.output),
     usage: {
-      input: result.usage.inputTokens ?? 0,
-      output: result.usage.outputTokens ?? 0,
+      input: (firstUsage?.inputTokens ?? 0) + (fallback.usage.inputTokens ?? 0),
+      output:
+        (firstUsage?.outputTokens ?? 0) + (fallback.usage.outputTokens ?? 0),
+      jsonRetry: true,
     },
   };
 }
@@ -248,7 +286,18 @@ export async function chat(
         ],
       };
     } catch (error) {
-      throw new UserError(groqFailure(error));
+      const failure = groqFailure(error);
+      if (
+        /^Groq (400|returned an invalid)/.test(failure) &&
+        /\bfrom\s+/i.test(text)
+      )
+        return {
+          kind: "clarify",
+          mode,
+          planRejected: true,
+          text: "I couldn't verify the request. Could you send the restaurant name and dish together?",
+        };
+      throw new UserError(failure);
     }
   }
   if (
@@ -334,12 +383,36 @@ export async function chat(
   if (quantity < 1 || quantity > 99)
     return ask("How many portions from 1 to 99?");
   const ceiling = Math.min(cart.budget ?? Infinity, budget ?? Infinity);
-  const { results } = await call<{ results: Dish[] }>("search_restaurants", {
+  const searchFilters = {
     ...query,
     ...(Number.isFinite(ceiling)
       ? { maxPrice: Math.floor(ceiling / quantity) }
       : {}),
-  });
+  };
+  const search = (filters: typeof searchFilters) =>
+    call<{ results: Dish[] }>("search_restaurants", filters);
+  let { results } = await search(searchFilters);
+  const ingredient = query.q?.match(
+    /^(chicken|paneer|egg|mutton) biryani$/i,
+  )?.[1];
+  let alternative = false;
+  if (
+    !results.length &&
+    ingredient &&
+    !/\bfrom\s+/i.test(text) &&
+    (!query.cuisine || query.cuisine === "Biryani")
+  ) {
+    // Change only the dish category. Keep all allergy, diet, ETA and price filters.
+    const related = await search({
+      ...searchFilters,
+      q: ingredient,
+      cuisine: undefined,
+    });
+    results = related.results.filter((d) =>
+      d.name.toLowerCase().includes(ingredient.toLowerCase()),
+    );
+    alternative = true;
+  }
   const choices = results
     .filter((d) => budget == null || d.price * quantity <= budget)
     .slice(0, 3)
@@ -366,15 +439,21 @@ export async function chat(
       ...meta,
       kind: "unavailable",
       context: parsed,
-      text: "No eligible match with those preferences. Would you like a different dish?",
+      text:
+        quantity > 1 && Number.isFinite(ceiling)
+          ? `No match for ${quantity} portions within ₹${ceiling} (₹${Math.floor(ceiling / quantity)} each). Would you like fewer portions?`
+          : query.cuisine === "Desserts"
+            ? "No matching dessert in your city with those restrictions. Would you like a snack instead?"
+            : "No eligible match with those preferences. Would you like a different dish?",
     };
   return {
     ...meta,
-    kind: "results",
+    kind: alternative ? "alternatives" : "results",
     context: parsed,
     choices,
-    text:
-      quantity === 1
+    text: alternative
+      ? `No matching biryani. Here are other ${ingredient} dishes for ${quantity} portion(s). Choose one to add it.`
+      : quantity === 1
         ? "Here are my picks for you."
         : "These options are for " + quantity + " portions.",
   };

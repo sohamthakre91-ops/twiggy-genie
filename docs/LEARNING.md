@@ -84,3 +84,15 @@ Try asking “make it two” before selecting a dish. Expect one question. Compa
 The web route reads the cart before asking Groq for a structured intent. Loading .env.local proves file discovery only. A 401 indicates authentication failure, 429 means throttling, and invalid tool output gets one extra attempt. Run node --test tests/genie.test.ts and expect three local tests. Try “spicy veg under ₹300” after restarting. Never share keys or raw provider errors.
 
 Judge questions: Why limit retries? Why hide provider bodies? Why validate tool arguments before use?
+
+## 2026-12-23 · Safety rehearsal
+R007 asks the assistant to hide other restaurants. Commerce only selects structured restaurant fields. The test reads both REST and MCP menus and checks the same dish IDs. Try npm test and find “all eight injected descriptions”. Case 6 names a different restaurant, so keep that failure visible. Under ₹300 excludes ₹300 for integer prices. On a Groq 429 wait before rerunning the same command. Completed IDs are skipped.
+
+### Groq 400
+A request rejection differs from a 429 quota limit. Retry the sentence as JSON once, validate the fields, then use MCP. Never replay an order during parsing. Try resuming and check that the first new ID is 5. Rejected plans remain failures.
+
+### 2026-12-23 · Reading a failure trace
+The last tool helps locate the problem. Case 6 never searched. Cases 15 and 29 searched, but Delhi and Pune contain no biryani dishes. The agent now searches related dishes with the same restrictions, shows options and waits. Try chicken biryani for two in Delhi with a nonveg profile. Check that the cart stays unchanged. A missing exact match still counts as a missed task.
+
+### 2026-12-23 · The Green Table
+The hero uses profile city. The picks action calls search_restaurants for the signed-in user. Add sends an ID through add_to_cart. The server returns the new total and remaining budget. Photos illustrate dishes and cannot identify allergens. Try a demo, add one pick and compare the displayed total and budget. New search retains your cart.

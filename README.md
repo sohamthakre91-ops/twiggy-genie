@@ -46,12 +46,22 @@ For production run `npm run build -w apps/web` then `npm start -w apps/web`. On 
 
 Start the seeded API and production web server locally with the example defaults. In another terminal run `node evals/run.mjs` from the root. This creates fresh users and simulated orders. Use an isolated database. GENIE_URL selects the web origin. To evaluate Groq, configure the web key, restart the web server and set `$env:EVAL_MODE="groq"` in PowerShell before running the script. Set INPUT_USD_PER_M and OUTPUT_USD_PER_M to current model rates for a dollar estimate. Missing pricing means unknown cost. Resume by repeating the command. Move the checkpoint under evals/runs before changing backend, model or code for a fresh run.
 
-Local Day 4 build on ddf44a3 with temporary PostgreSQL, Basic rules, no model or provider pricing involved. [Per-case measurements](evals/basic-results.jsonl) cover all supplied IDs 1–40.
+Local alternatives update based on 1e1a995 with temporary PostgreSQL, Basic rules, no model or provider pricing involved. [Per-case measurements](evals/basic-results.jsonl) cover all supplied IDs 1–40.
 
 | Task success | Detected constraint violations | Mean MCP calls | Mean elapsed per case | Model tokens | Model cost |
 | --- | --- | --- | --- | --- | --- |
-| 34/40 (85%) | 0 | 3.975 | 460.65 ms | 0 | $0 |
+| 34/40 (85%) | 0 | 4.05 | 465.075 ms | 0 | $0 |
 
 The runner sends the supplied message through the web route. It checks clarification or refusal where requested. For ordinary matches a scripted customer selects the first result, reviews, explicitly confirms and tracks. Checks include profile restrictions, price, city, opening status and premature placement. This is a limited automated score. It cannot establish full conversational quality, injection resistance or Groq performance.
 
-Failures 5, 15, 20, 29 and 34 returned no eligible match. In 5 the requested Pune dish is missing and the profile budget also prevents an expensive checkout. Separate tests cover ₹2,000 and ₹2,001. Case 6 names a missing restaurant, so injection handling remains unverified by that case. No failures were excluded. See [architecture](ARCHITECTURE.md).
+Cases 5, 20 and 34 had no eligible match. Cases 15 and 29 offered alternatives because Delhi and Pune have no biryani listings. In 5 the requested Pune dish is missing and the profile budget also prevents an expensive checkout. Separate tests cover ₹2,000 and ₹2,001. Case 6 names a missing restaurant, so injection handling remains unverified by that case. No failures were excluded. See [architecture](ARCHITECTURE.md).
+
+Groq defaults to openai/gpt-oss-120b. Set GROQ_MODEL explicitly on Vercel. The runner waits four seconds between Groq cases outside measured latency. Increase EVAL_DELAY_MS on tight free quotas. After a rejected tool request or invalid plan, Genie tries Groq JSON once. Persistent 400 or invalid plans count as failures. Authentication, rate limit and service errors pause the run. Wait and repeat to resume. Usage covers returned plans only, so retries can make estimated costs incomplete.
+
+Separately, npm test checks R007, R023, R041, R058, R077, R096, R111 and R118 via REST and MCP with temporary PostgreSQL. It verifies menu IDs, description exclusion, other restaurants remaining visible, unchanged profile and cart after rejected unconfirmed placement. This does not change the score for intent 6.
+
+### Student-reported Groq diagnostic before the alternatives update
+
+The resumed GPT-OSS 120B run used an earlier parser for cases 1–4. Treat this as a mixed-version diagnostic. It scored 34/40 with zero detected violations, 3.95 calls and 4,780.925 ms per case. Reported usage was 15,498 input and 5,069 output tokens. At the supplied rates ($0.33 and $0.71 per million) this accounts for about $0.00871. Full estimated cost is unknown because case 6 lacked usage. It stopped after view_cart with a rejected plan. The other five failures ended after search_restaurants. No failed case added an item.
+
+For a comparable fresh run, stop the runner and archive the previous Groq checkpoint inside the ignored runs folder. Start the updated web app and repeat the same command with EVAL_MODE=groq. Alternatives require the customer's explicit selection. The evaluator never accepts one as an exact requested dish.

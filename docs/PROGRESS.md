@@ -73,3 +73,32 @@ Reproduced three warnings in Inspector 2.20.0. apps/api/mcp.ts now exports expli
 Added apps/web, tests/genie.test.ts, evals/run.mjs, measured Basic results, README and ARCHITECTURE.md. Updated lockfile, root TS exclusions and ignore rules. Overlaid the source archive on ddf44a3. Clean install, both builds and 27 tests passed. Local browser checks covered mobile demo to cancellation and desktop search and follow-up. Basic scored 34/40 with zero detected violations. The user reported a Render view_cart response. Groq, Vercel and complete hosted checkout still require verification.
 
 Groq follow-up: added safe error categories and a bounded invalid-plan retry in apps/web/lib/agent.ts. Three local Genie tests passed. Live provider diagnosis pending on the student machine.
+
+## 2026-12-23 · Safety and evaluation follow-up
+
+Verified GitHub base 1e1a995. Added a test covering eight injected descriptions, strict under-price and eggetarian scoring, Groq pacing and an updated model default. The evaluation sends a profile and request through Next.js to authenticated MCP and PostgreSQL. Run npm run build, npm test and npm run build -w apps/web. Both builds and all 29 tests passed. Fresh local Basic evaluation with node evals/run.mjs scored 34/40, zero detected violations. Live Groq run and Vercel still pending.
+
+1. Why omit descriptions from tool output?
+2. Why is under ₹300 capped at ₹299?
+3. Why keep case 6 unverified after eight injection checks?
+
+## 2026-12-23 · Groq case 5 interruption
+After cases 1–4 the student saw HTTP 400. Exact provider cause unknown. The agent now retries interpretation via Groq JSON and validates before commerce. The runner counts repeated plan rejections as failures and continues. Both builds and 30 tests passed. Mocked HTTP verified retry, continuation and resume. Live run pending. Restart web and repeat node evals/run.mjs with EVAL_MODE=groq. Archive mixed-version checkpoints before a final fresh benchmark.
+
+1. Why retry interpretation only?
+2. Why validate JSON?
+3. How are rejected plans scored?
+
+## 2026-12-23 · Alternatives after an empty search
+apps/web/lib/agent.ts asks for clarification on rejected restaurant plans and reports budget per portion. For unavailable ingredient-specific biryanis, an additional MCP search retains constraints and shows alternatives. evals/run.mjs leaves those choices to the user. npm run build and npm run build -w apps/web passed. npm test had one file-level exit failure after individual checks, then 31/31 passed on rerun. Fresh local node evals/run.mjs scored 34/40 Basic, zero detected violations. Updated Groq run pending.
+
+1. What does a trace ending at view_cart prove?
+2. Why keep quantity and allergen filters on the second search?
+3. Why does an alternative still miss an exact order?
+
+## 2026-12-23 · Green Table responsive UI
+Updated apps/web/app/page.tsx, style.css, api/genie/route.ts and two local WebP assets. Profile → MCP search → picks → cart → explicit review. npm test passed 31 checks and npm run build -w apps/web passed. Local production Chromium with Basic mode and temporary PostgreSQL verified mobile checkout and cancellation, desktop ₹92/₹500 budget and no horizontal overflow at seven widths from 320 to 1440. Development browser run timed out during compilation. Hosted deployment and live Groq retest pending.
+
+1. Why use MCP for picks?
+2. Where is cart pricing enforced?
+3. Why keep review before placement?

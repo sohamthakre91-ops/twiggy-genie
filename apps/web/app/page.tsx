@@ -1,7 +1,12 @@
 "use client";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
-  Sprout,
+  Sparkles,
+  Send,
+  Salad,
+  Soup,
+  CookingPot,
+  ConciergeBell,
   MapPin,
   ShoppingBag,
   ArrowUp,
@@ -19,7 +24,7 @@ import {
   LoaderCircle,
   LogOut,
 } from "lucide-react";
-import type { Cart, Reply } from "../lib/agent";
+import type { Cart, Reply, Choice } from "../lib/agent";
 type Profile = {
   city: string;
   diet: string;
@@ -37,10 +42,45 @@ const guest = {
   budget: 500,
 };
 const suggestions = [
-  "Spicy veg under ₹300 in 30 minutes",
-  "South Indian breakfast",
-  "Dessert under ₹150",
-];
+  ["South Indian breakfast", ConciergeBell],
+  ["Spicy veg under ₹300", Flame],
+  ["Biryani", CookingPot],
+  ["Noodles", Soup],
+  ["Salad", Salad],
+] as const;
+function photoIndex(name: string) {
+  return [
+    /dosa/i,
+    /idli/i,
+    /paneer/i,
+    /biryani/i,
+    /noodles/i,
+    /salad/i,
+    /gulab jamun/i,
+    /pani puri/i,
+    /thali/i,
+  ].findIndex((r) => r.test(name));
+}
+function Plate({ name }: { name: string }) {
+  const i = photoIndex(name);
+  return (
+    <span
+      aria-hidden
+      className="plate"
+      style={
+        i < 0
+          ? {}
+          : {
+              backgroundImage: "url(/plates.webp)",
+              backgroundPosition:
+                (i % 3) * 50 + "% " + Math.floor(i / 3) * 50 + "%",
+            }
+      }
+    >
+      {i < 0 && <Utensils />}
+    </span>
+  );
+}
 const empty: Cart = {
   items: [],
   total: 0,
@@ -67,6 +107,36 @@ export default function Home() {
     [draft, write] = useState(""),
     [order, setOrder] = useState<Reply["order"]>(),
     [tools, trace] = useState<string[]>([]);
+  const [picks, pick] = useState<Choice[]>([]);
+  const [expanded, expand] = useState(false);
+  const [pickError, setPickError] = useState(false);
+  useEffect(() => {
+    pick([]);
+    expand(false);
+    setPickError(false);
+    if (!p) return;
+    let active = true;
+    send("picks")
+      .then(async (r) => {
+        if (!r.ok) throw Error();
+        const event = JSON.parse((await r.text()).trim().split("\n").at(-1)!);
+        if (!event.result?.choices) throw Error();
+        if (active)
+          pick(
+            event.result.choices.sort(
+              (a: Choice, b: Choice) =>
+                Number(photoIndex(b.dish.name) >= 0) -
+                Number(photoIndex(a.dish.name) >= 0),
+            ),
+          );
+      })
+      .catch(() => {
+        if (active) setPickError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [p]);
   const end = useRef<HTMLDivElement>(null);
   const last = messages.at(-1);
   function dialog(name: string) {
@@ -225,9 +295,37 @@ export default function Home() {
       <header>
         <div className="nav">
           <b className="logo">
-            <Sprout />
+            <Leaf />
             Twiggy <em>Genie</em>
           </b>
+          <i className="tagline">The Green Table</i>
+          {p && (
+            <>
+              <button
+                className="desk"
+                onClick={() => {
+                  set([]);
+                  fail("");
+                  window.scrollTo(0, 0);
+                }}
+              >
+                Order
+              </button>
+              <button
+                className="desk"
+                onClick={() => {
+                  set([]);
+                  expand(true);
+                  setTimeout(
+                    () => document.getElementById("picks")?.scrollIntoView(),
+                    50,
+                  );
+                }}
+              >
+                Explore
+              </button>
+            </>
+          )}
           <span className="location">
             <MapPin />
             {p?.city || "6 cities"}
@@ -251,23 +349,19 @@ export default function Home() {
         </div>
       </header>
       <main>
-        <section>
+        <section className={messages.length ? "chat" : "home"}>
           {messages.length === 0 && (
             <div className="hero">
-              <img src="/meal.svg" alt="Illustration of a dosa and chutneys" />
-              <small>
-                <span className="dot" />{" "}
-                {p ? mode + " · " + p.diet : "Your food assistant"}
-              </small>
+              <img src="/dosa.webp" alt="Masala dosa and chutneys" />
               <h1>
-                What are you
+                Hungry,
                 <br />
-                <em>craving today?</em>
+                <span>{p?.city || "India"}?</span>
               </h1>
               <p>
-                Tell me your taste, budget and allergies.
-                <br />
-                I’ll check the menu for you.
+                {p
+                  ? "Tell Genie what you’re craving. We’ll check your diet, budget and listed allergens."
+                  : "Your personal food assistant. Find a meal that fits your taste and budget."}
               </p>
               {!p && (
                 <div className="actions">
@@ -288,16 +382,6 @@ export default function Home() {
                   Demo · Bengaluru · Vegetarian · No peanuts · ₹500
                 </p>
               )}
-            </div>
-          )}
-          {p && !messages.length && (
-            <div className="quick">
-              {suggestions.map((s, i) => (
-                <button key={s} disabled={busy} onClick={() => ask(s)}>
-                  {i === 0 ? <Flame /> : i === 1 ? <Utensils /> : <Star />}
-                  {s}
-                </button>
-              ))}
             </div>
           )}
           {p && messages.length > 0 && (
@@ -327,9 +411,7 @@ export default function Home() {
               <h3>{m.text}</h3>
               {m.choices?.map(({ dish: d, edit }) => (
                 <div className="dish" key={d.id}>
-                  <span className="tile">
-                    <Utensils />
-                  </span>
+                  <Plate name={d.name} />
                   <div>
                     <strong>{d.name}</strong>
                     <p>
@@ -418,29 +500,105 @@ export default function Home() {
                 ask(input);
               }}
             >
+              <Sparkles className="magic" />
               <input
                 aria-label="Ask Genie"
                 maxLength={600}
                 value={input}
                 onChange={(e) => type(e.target.value)}
-                placeholder="Ask Genie about food…"
+                placeholder="What are you craving?"
               />
               <button
                 disabled={busy || !input.trim()}
                 aria-label="Send"
                 className="primary"
               >
-                <ArrowUp />
+                <Send />
               </button>
             </form>
+          )}
+          {p && !messages.length && (
+            <>
+              <div className="quick">
+                {suggestions.map(([s, Icon]) => (
+                  <button key={s} disabled={busy} onClick={() => ask(s)}>
+                    <Icon />
+                    {s}
+                  </button>
+                ))}
+              </div>
+              <div id="picks" className="row">
+                <h2>Picked for you in {p.city}</h2>
+                {picks.length > 2 && (
+                  <button className="more" onClick={() => expand(!expanded)}>
+                    {expanded ? "Show less" : "See all"} <ArrowRight />
+                  </button>
+                )}
+              </div>
+              {pickError && <p>Couldn’t load picks. Try asking Genie above.</p>}
+              <div className="picks">
+                {picks.slice(0, expanded ? 5 : 2).map(({ dish: d, edit }) => (
+                  <div className="pick" key={d.id}>
+                    <Plate name={d.name} />
+                    <div className="info">
+                      <small>{d.restaurant.name}</small>
+                      <h3>{d.name}</h3>
+                      <small>
+                        {d.veg_type} · ~{d.eta} min · ★ {d.rating}
+                      </small>
+                      <small>
+                        Allergens: {d.allergens.join(", ") || "none listed"}
+                      </small>
+                      <div className="row">
+                        <strong>₹{d.price}</strong>
+                        <button
+                          className="primary"
+                          disabled={busy}
+                          onClick={() => run("edit", edit, d.name)}
+                        >
+                          Add <Plus />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {!!picks.length && (
+                <small className="note">
+                  Illustrative images ·{" "}
+                  <details>
+                    <summary>1 tool call</summary>search_restaurants
+                  </details>
+                </small>
+              )}
+            </>
           )}
           {!modal && error && <p role="alert">{error}</p>}
         </section>
         <aside id="cart">
           <div className="panel">
             <h2>
-              <ShoppingBag /> Your cart
+              <ShoppingBag /> Your cart{" "}
+              {p && <small className="live">● Live</small>}
             </h2>
+            {cart.budget !== null && (
+              <>
+                <div className="row">
+                  Budget{" "}
+                  <b>
+                    ₹{cart.total} / ₹{cart.budget}
+                  </b>
+                </div>
+                <progress
+                  aria-label="Budget used"
+                  value={cart.total}
+                  max={cart.budget || 1}
+                />
+                <p>
+                  ₹{cart.remaining} left of ₹{cart.budget}
+                </p>
+              </>
+            )}
             {!cart.items.length && (
               <div className="blank">
                 <ShoppingBag />
@@ -450,6 +608,7 @@ export default function Home() {
             )}
             {cart.items.map((d) => (
               <div className="line" key={d.id}>
+                <Plate name={d.name} />
                 <strong>{d.name}</strong>
                 <p>{d.restaurant.name}</p>
                 <div className="row">
@@ -489,14 +648,6 @@ export default function Home() {
                 </div>
               </div>
             ))}
-            {cart.budget !== null && (
-              <>
-                <progress value={cart.total} max={cart.budget || 1} />
-                <p>
-                  ₹{cart.remaining} left of ₹{cart.budget}
-                </p>
-              </>
-            )}
             <h3 className="row">
               Total <b>₹{cart.total}</b>
             </h3>

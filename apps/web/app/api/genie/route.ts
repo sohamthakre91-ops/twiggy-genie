@@ -83,6 +83,20 @@ export async function POST(req: NextRequest) {
           const { call } = session;
           let result: Reply;
           switch (action) {
+            case "picks": {
+              const { results } = await call<{
+                results: import("../../../lib/agent").Dish[];
+              }>("search_restaurants", {});
+              result = {
+                kind: "picks",
+                text: "",
+                choices: results.map((dish) => ({
+                  dish,
+                  edit: { action: "add", dishId: dish.id, quantity: 1 },
+                })),
+              };
+              break;
+            }
             case "chat":
               result = await chat(
                 call,
