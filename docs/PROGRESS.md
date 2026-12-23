@@ -25,3 +25,13 @@ From the root, npm ci and npm run build succeeded. npm test passed 6/6 including
 1. Why does the same evaluation profile create a different account every time?
 2. How does a bearer token identify which profile may be changed?
 3. Why is it safe to seed the catalogue twice?
+
+## 23 December 2026 · Day 2 commerce
+
+The student verified Day 1 Neon seed counts, local startup and token creation. Added authenticated search, filtered menus, distance estimates, ranking and transactional cart edits. Express resolves ownership from the token. Shared commerce checks database records before saving items. Two simultaneous ₹272 additions against ₹500 left exactly one item.
+
+Cloud verification with temporary PostgreSQL passed npm run build and npm test (13/13). See LEARNING.md for manual checks. Day 2 has not run on the student's Neon instance. Confirmation, order lifecycle and MCP are still upcoming.
+
+1. Why validate the cart when search already filtered the dishes?
+2. How do we estimate delivery time without customer coordinates?
+3. How does the database prevent two simultaneous requests from overspending?

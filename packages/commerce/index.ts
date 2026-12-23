@@ -121,3 +121,4 @@ async function saveProfile(
   return rows[0];
 }
 export { ZodError } from "zod";
+export { shop, ShopError } from "./shop.ts";

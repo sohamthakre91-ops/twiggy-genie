@@ -42,8 +42,8 @@ Index restaurants by city and cuisine, dishes by restaurant, orders by user and 
 
 ### M2 · Commerce
 
-- [ ] Seed twice without duplicates. Verify 120 restaurants, six cities, 3,000 dishes and 25 per restaurant. Retrieve R001 and D0001 by ID.
-- [ ] Search by cuisine, veg, price, rating and ETA. Test prep minutes plus distance-based travel from restaurant to user. Return menus, support cart edits and reject closed restaurants.
+- [x] Seed twice without duplicates. Verify 120 restaurants, six cities, 3,000 dishes and 25 per restaurant. Retrieve R001 and D0001 by ID.
+- [x] Search by cuisine, veg, price, rating and ETA. Test prep minutes plus distance-based travel from restaurant to user. Return menus, support cart edits and reject closed restaurants.
 - [ ] Simulate PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Test tracking, cancellation and recovery after restart. Proposed policy allows cancellation before PREPARING and stops further transitions.
 
 ### M3 · MCP

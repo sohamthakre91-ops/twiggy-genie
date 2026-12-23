@@ -1,5 +1,11 @@
 import express, { type ErrorRequestHandler } from "express";
-import { accounts, Unauthorized, ZodError } from "@twiggy/commerce";
+import {
+  shop,
+  ShopError,
+  accounts,
+  Unauthorized,
+  ZodError,
+} from "@twiggy/commerce";
 import type { DB } from "@twiggy/db";
 export function app(db: DB) {
   const api = express();
@@ -27,7 +33,26 @@ export function app(db: DB) {
     const id = await service.authenticate(req.headers.authorization);
     res.json(await service.replaceProfile(id, req.body));
   });
+  const store = shop(db);
+  const owner = (req: express.Request) =>
+    service.authenticate(req.headers.authorization);
+  api.post("/api/restaurants/search", async (req, res) => {
+    res.json(await store.search(await owner(req), req.body ?? {}));
+  });
+  api.get("/api/restaurants/:id/menu", async (req, res) => {
+    res.json(await store.search(await owner(req), {}, req.params.id));
+  });
+  api.get("/api/cart", async (req, res) => {
+    res.json(await store.cart(await owner(req)));
+  });
+  api.post("/api/cart", async (req, res) => {
+    res.json(await store.cart(await owner(req), req.body ?? {}));
+  });
   const errors: ErrorRequestHandler = (err, _req, res, _next) => {
+    if (err instanceof ShopError) {
+      res.status(422).json({ error: err.message });
+      return;
+    }
     if (err instanceof Unauthorized)
       res.status(401).json({ error: "Invalid credentials or session" });
     else if (err instanceof ZodError || err.status === 400)
