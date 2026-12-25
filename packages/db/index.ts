@@ -9,7 +9,12 @@ export function database() {
     max: 5,
     connectionTimeoutMillis: 15000,
   });
-  pool.on("error", () => console.error("Idle database connection failed"));
+  pool.on("error", (error) => {
+    // pg-cloudflare can report a second close after PostgreSQL accepts
+    // Terminate. Ignore only that shutdown race, never a live pool error.
+    if (pool.ending && error.message === "This socket has been closed.") return;
+    console.error("Idle database connection failed");
+  });
   return pool;
 }
 export async function transaction<T>(

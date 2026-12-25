@@ -158,3 +158,6 @@ vite.config.ts.timestamp-*
 
 /evals/runs/
 /apps/web/next-env.d.ts
+
+/.wrangler/
+.dev.vars*

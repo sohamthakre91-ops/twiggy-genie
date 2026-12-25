@@ -136,3 +136,13 @@ Judge questions
 1. Why does speech recognition fill the composer before sending?
 2. How do we keep an old favourite from bypassing a new allergy?
 3. How do we prevent a late guest edit from changing what the host approved?
+
+## 23 Dec 2026 · Cloudflare deployment candidate
+
+apps/api/worker.mjs connects Cloudflare HTTP to the same Express routes and commerce checks. Each request owns its PostgreSQL pool. packages/db/index.ts ignores the already-closed socket message only during pool shutdown. GET /health checks the profiles table. The deployment helper sends only DATABASE_URL. See docs/CLOUDFLARE.md for commands, errors and rollback.
+
+TypeScript passed. Node passed 39/39 on rerun after an embedded database connection refusal. A temporary local Wrangler harness ran 31 backend scenarios including the official client against disposable PostgreSQL. The smoke check and bundle dry run passed. Cloudflare login, hosted Neon, CPU limits and Vercel cutover remain unverified. Try running the smoke check after inactivity.
+
+1. Why close the database pool per request?
+2. How does tracking catch up without a Worker timer?
+3. Why test an authenticated MCP call after health succeeds?

@@ -24,6 +24,9 @@ const server = new EmbeddedPostgres({
 });
 const db = new pg.Pool({ ...config, host: "127.0.0.1", database: "postgres" });
 const api = request(app(db));
+test("health checks the schema without disclosing credentials", async () => {
+  await api.get("/health").expect("Cache-Control", "no-store").expect(200, { ok: true });
+});
 before(async () => {
   await server.initialise();
   await server.start();

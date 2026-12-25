@@ -20,6 +20,10 @@ export function app(db: DB, wakeSimulator: () => void = () => {}) {
   });
   api.use(express.json({ limit: "16kb" }));
   mountMcp(api, db, wakeSimulator);
+  api.get("/health", async (_req, res) => {
+    await db.query("SELECT user_id FROM profiles LIMIT 0");
+    res.json({ ok: true });
+  });
   api.post("/api/signup", async (req, res) => {
     res.status(201).json(await service.signup(req.body));
   });
