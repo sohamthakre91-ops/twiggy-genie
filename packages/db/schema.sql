@@ -85,3 +85,5 @@ CREATE TABLE IF NOT EXISTS group_choices (
   quantity int NOT NULL CHECK(quantity BETWEEN 1 AND 10),
   PRIMARY KEY(invite_hash,member,dish_id)
 );
+
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS chat_allergens text[] NOT NULL DEFAULT '{}';

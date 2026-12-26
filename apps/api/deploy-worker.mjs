@@ -1,33 +1,54 @@
-// Run from repository root. Pass only DATABASE_URL to the Worker.
-import { parseEnv } from "node:util";
-import { readFileSync, mkdirSync, writeFileSync, unlinkSync } from "node:fs";
+// Bind an existing Hyperdrive configuration. Never pass a database password to the CLI.
+import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-const { DATABASE_URL } = parseEnv(readFileSync(".env", "utf8"));
-if (!DATABASE_URL || !URL.canParse(DATABASE_URL))
-  throw Error("Check DATABASE_URL in root .env");
-const uri = new URL(DATABASE_URL);
-if (
-  !["postgres:", "postgresql:"].includes(uri.protocol) ||
-  !uri.hostname.endsWith(".neon.tech") ||
-  !uri.password
-)
-  throw Error("Expected a Neon PostgreSQL URL in root .env");
-uri.searchParams.set("sslmode", "verify-full");
-mkdirSync(".wrangler", { recursive: true, mode: 0o700 });
-const file = ".wrangler/" + randomUUID() + ".json";
-writeFileSync(file, JSON.stringify({ DATABASE_URL: uri.href }), {
-  mode: 0o600,
-  flag: "wx",
-});
-try {
-  const args = ["--yes", "wrangler@4.177.0", "deploy", "--secrets-file", file];
-  if (process.argv.includes("--dry-run")) args.push("--dry-run");
-  const result = spawnSync("npx", args, {
-    stdio: "inherit",
+
+const dry = process.argv.includes("--dry-run");
+const id = process.env.HYPERDRIVE_ID?.trim();
+if (!id || !/^[a-f0-9]{32}$/i.test(id))
+  throw Error(
+    "Set HYPERDRIVE_ID to your 32-character Cloudflare Hyperdrive ID.",
+  );
+const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+function wrangler(args, capture = false) {
+  const result = spawnSync("npx", ["--yes", "wrangler@4.177.0", ...args], {
+    stdio: capture ? "pipe" : "inherit",
+    encoding: "utf8",
     shell: process.platform === "win32",
+    env: { ...process.env, WRANGLER_HIDE_BANNER: "true" },
   });
-  process.exitCode = result.status ?? 1;
+  if (result.status !== 0)
+    throw Error("Wrangler failed. Check login, permissions and configuration.");
+  return result.stdout;
+}
+if (!dry) {
+  const raw = wrangler(["hyperdrive", "get", id], true);
+  let value;
+  try {
+    value = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+  } catch {
+    throw Error("Cannot verify caching. Deployment stopped.");
+  }
+  if (value.id !== id || value.caching?.disabled !== true)
+    throw Error("Caching must be disabled. Deployment stopped.");
+  const host = value.origin?.host ?? "";
+  if (!host.endsWith(".neon.tech") || host.includes("-pooler."))
+    throw Error("Choose a direct Neon endpoint for Hyperdrive.");
+} else console.log("Bundle check only. No live binding verification.");
+config.hyperdrive = [{ binding: "HYPERDRIVE", id }];
+config.vars = {
+  TWIGGY_TIMINGS: process.env.TWIGGY_TIMINGS === "1" ? "1" : "0",
+};
+const path = ".wrangler-" + randomUUID() + ".json";
+writeFileSync(path, JSON.stringify(config), { flag: "wx", mode: 0o600 });
+try {
+  wrangler([
+    "deploy",
+    "--config",
+    path,
+    "--keep-vars",
+    ...(dry ? ["--dry-run"] : []),
+  ]);
 } finally {
-  unlinkSync(file);
+  unlinkSync(path);
 }

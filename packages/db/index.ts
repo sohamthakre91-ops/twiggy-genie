@@ -1,11 +1,42 @@
+import { timer } from "../commerce/timing.ts";
 import pg from "pg";
 import { readFile } from "node:fs/promises";
 export type DB = pg.Pool;
-export function database() {
-  const connectionString = process.env.DATABASE_URL;
+// pg uses callbacks inside Pool and promises for transaction clients.
+class TimedClient extends pg.Client {
+  constructor(config?: pg.ClientConfig) {
+    super(config);
+    for (const key of ["connect", "query"] as const) {
+      const original = this[key];
+      Object.defineProperty(this, key, {
+        value: (...args: unknown[]) => {
+          const finish = timer(key === "connect" ? "db.connect" : "db.query");
+          const callback = args.at(-1);
+          if (typeof callback === "function")
+            args[args.length - 1] = function (
+              this: unknown,
+              ...values: unknown[]
+            ) {
+              finish();
+              return callback.apply(this, values);
+            };
+          try {
+            const result = Reflect.apply(original, this, args);
+            return result instanceof Promise ? result.finally(finish) : result;
+          } catch (error) {
+            finish();
+            throw error;
+          }
+        },
+      });
+    }
+  }
+}
+export function database(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) throw new Error("Missing DATABASE_URL");
   const pool = new pg.Pool({
     connectionString,
+    Client: process.env.TWIGGY_TIMINGS === "1" ? TimedClient : pg.Client,
     max: 5,
     connectionTimeoutMillis: 15000,
   });

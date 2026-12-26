@@ -1,3 +1,4 @@
+import { labels } from "./allergens.ts";
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -81,6 +82,52 @@ export function accounts(db: DB) {
     },
     evalToken(body: unknown) {
       return issue(undefined, profile.parse(body));
+    },
+    async chatSafety(header: string | undefined, body: unknown) {
+      const key = header?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1];
+      if (!key) throw new Unauthorized();
+      const input = z
+        .strictObject({
+          op: z.enum(["remember", "reset", "logout"]),
+          allergens: z
+            .array(z.enum([...labels, "unknown"]))
+            .max(8)
+            .default([]),
+          clarified: z.boolean().optional(),
+        })
+        .parse(body);
+      return transaction(db, async (client) => {
+        const hash = digest(key);
+        const {
+          rows: [session],
+        } = await client.query(
+          "SELECT user_id FROM sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()",
+          [hash],
+        );
+        if (!session) throw new Unauthorized();
+        // Serialize safety changes with cart writes and checkout on this account.
+        await client.query(
+          "SELECT user_id FROM profiles WHERE user_id=$1 FOR UPDATE",
+          [session.user_id],
+        );
+        const {
+          rows: [saved],
+        } = await client.query(
+          `UPDATE sessions SET chat_allergens=CASE WHEN $2='remember' THEN
+          ARRAY(SELECT DISTINCT v FROM unnest((CASE WHEN $4 THEN array_remove(chat_allergens,'unknown') ELSE chat_allergens END) || $3::text[]) v ORDER BY v)
+          ELSE '{}'::text[] END,
+          revoked_at=CASE WHEN $2='logout' THEN now() ELSE revoked_at END
+          WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now() RETURNING chat_allergens`,
+          [
+            hash,
+            input.op,
+            input.allergens,
+            !!input.clarified && input.allergens.length > 0,
+          ],
+        );
+        if (!saved) throw new Unauthorized();
+        return { allergens: saved.chat_allergens as string[] };
+      });
     },
     async authenticate(header?: string): Promise<string> {
       const token = header?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1];

@@ -1,3 +1,4 @@
+import { timer } from "../../packages/commerce/timing.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Express } from "express";
@@ -67,7 +68,7 @@ const order = z.object({
 });
 const tracking = order.extend({
   restaurant_id: z.string(),
- next_transition_at: z.union([z.iso.datetime(), z.null()]),
+  next_transition_at: z.union([z.iso.datetime(), z.null()]),
 });
 const orderRef = z.strictObject({ orderId: z.uuid() });
 const empty = z.strictObject({});
@@ -88,6 +89,7 @@ function toolsFor(db: DB, user: string, wake: () => void) {
       name,
       { description, inputSchema: inputSchema as z.ZodObject, outputSchema },
       async (args: unknown) => {
+        const finish = timer("mcp.server", name);
         try {
           const result = await run(inputSchema.parse(args));
           // Use the same JSON representation for dates as the REST endpoints.
@@ -104,6 +106,8 @@ function toolsFor(db: DB, user: string, wake: () => void) {
                 ? "Invalid tool data"
                 : "Tool failed";
           return { isError: true, content: [{ type: "text" as const, text }] };
+        } finally {
+          finish();
         }
       },
     );

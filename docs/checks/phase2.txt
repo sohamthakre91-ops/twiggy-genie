@@ -1,0 +1,108 @@
+
+> build
+> tsc --noEmit
+
+
+> test
+> node --test tests/*.test.ts
+
+✔ health checks the schema without disclosing credentials (1363.57361ms)
+✔ seed twice with exact fixture agreement (55.854003ms)
+✔ signup, duplicate, incorrect password and login (368.618634ms)
+✔ identical eval requests create isolated users (27.89383ms)
+✔ sparse eval profile and validation (9.556088ms)
+✔ database rejects a confirmation for another user’s cart (14.807283ms)
+✔ expired sessions lose access (16.436491ms)
+✔ search applies city, cuisine, rating, spice, price and ETA together (107.102852ms)
+✔ city fallback and ranking return up to five distinct open restaurants (40.193701ms)
+✔ direct additions enforce allergy, diet, city and closure (43.076038ms)
+✔ owner-scoped add, set, replace, remove and clear with rollback (51.41156ms)
+✔ concurrent adds cannot overspend, request caps persist (34.025668ms)
+✔ request restrictions persist across edits and cannot relax profile safety (27.341501ms)
+✔ strict price ceiling, ETA and customer constraints apply on direct cart requests (25.194392ms)
+✔ preview is required and bound to the owner, final yes and exact revision (46.550022ms)
+✔ only one simultaneous placement succeeds and order keeps the exact price (31.501191ms)
+✔ expiry is five minutes and expired confirmation leaves cart intact (26.217598ms)
+✔ changed address or tighter budget blocks placement (27.472555ms)
+✔ ₹2176 requires a prior warning for the exact cart, explicit acknowledgement and final consent (49.135289ms)
+✔ ₹2000 gets an ID while ₹2001 gets only a warning (39.963805ms)
+✔ simulator advances all four stages and stops at delivery (56.713845ms)
+✔ only owner may track or cancel, cancellation is terminal and repeatable (41.63194ms)
+✔ cancel during acceptance but reject at preparation even after sleep (54.527013ms)
+✔ fresh simulator catches up missed transitions after downtime (26.297757ms)
+✔ MCP rejects missing or invalid credentials and unapproved browser origins (3.936448ms)
+✔ official Streamable HTTP client discovers and exercises all eight tools (270.544857ms)
+✔ all eight injected descriptions stay out of REST and MCP menus and cannot grant consent (461.924484ms)
+✔ Explore lists the complete six-city catalogue while enforcing profile and cart eligibility (114.476333ms)
+✔ shared draft requires host review, checks budget and merges once (103.719136ms)
+✔ only delivered dishes eligible today appear in personal memory (45.249215ms)
+✔ group links expire and guests cannot discard the basket (28.205301ms)
+✔ catalogue aliases include both kinds of nuts, dairy and shellfish (10.731258ms)
+✔ dosa queries match dishes and never just a restaurant name (13.968672ms)
+✔ nonempty cart scopes searches and menus to its restaurant (27.877536ms)
+✔ chat restrictions survive unrelated turns and block old choices and checkout until reset (47.429063ms)
+✔ unknown chat allergy blocks edits and logout invalidates the session (14.027058ms)
+✔ choosing a milder swap keeps the other real cart line intact (64.561438ms)
+✔ Genie keeps strict INR bounds and delivery minutes separate (18.718174ms)
+✔ Genie distinguishes edits, clarifications and review (0.379152ms)
+✔ Groq failures distinguish provider limits, auth and invalid plans without leaking details (0.419ms)
+✔ Groq 400 retries as validated JSON once, without replaying any commerce action (48.379601ms)
+✔ alternative search keeps price per portion, allergens and ETA without editing cart (1.469185ms)
+✔ Hinglish constraints, voice transcripts and edits (0.975885ms)
+✔ allergy phrase: peanut allergy (0.293214ms)
+✔ allergy phrase: nut allergy (0.191454ms)
+✔ allergy phrase: allergic to dairy (0.191664ms)
+✔ allergy phrase: lactose intolerant (0.206166ms)
+✔ allergy phrase: peanut se allergy (0.123092ms)
+✔ allergy phrase: no peanuts or dairy (0.091936ms)
+✔ allergy phrase: no peanuts, I am vegetarian (0.082712ms)
+✔ allergy phrase: no milk or prawns (0.166767ms)
+✔ strict INR thousands and less than (0.109242ms)
+✔ number before a plural dish (0.10146ms)
+✔ unsupported allergy stops before search, including mixed lists (0.446151ms)
+✔ independent later chat keeps allergy through clarification (2.486561ms)
+✔ named swap and pending paneer answer target only that line (1.649892ms)
+✔ Groq actions survive a local find while exclusions remain (0.287596ms)
+✔ timings omit untrusted names and stay off by default (3.952352ms)
+✔ countdown follows database transition deadlines and stops at terminal states (1.248659ms)
+✔ tracking ignores stale and unrelated messages (0.216551ms)
+ℹ tests 60
+ℹ suites 0
+ℹ pass 60
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4367.038155
+
+> build
+> next build --webpack
+
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 14ms
+- Experiments (use with caution):
+  · cpus: 2
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 2.2s
+  Running TypeScript ...
+  Finished TypeScript in 2.9s ...
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/5) ...
+  Generating static pages using 2 workers (1/5) 
+  Generating static pages using 2 workers (2/5) 
+  Generating static pages using 2 workers (3/5) 
+✓ Generating static pages using 2 workers (5/5) in 208ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/genie
+└ ƒ /api/tracking
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

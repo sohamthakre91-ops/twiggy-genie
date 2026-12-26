@@ -146,3 +146,49 @@ TypeScript passed. Node passed 39/39 on rerun after an embedded database connect
 1. Why close the database pool per request?
 2. How does tracking catch up without a Worker timer?
 3. Why test an authenticated MCP call after health succeeds?
+
+## 25 Dec 2026 · Submission review
+
+README.md now links the web app, Worker, token example and fresh evals/basic-results.jsonl. ARCHITECTURE.md maps browser → MCP → shared checks → Neon. docs/SUBMISSION.md contains the walkthrough and release checks. docs/genie.png shows a local demo.
+
+Node 24 type check, 39 tests and the Next production build passed. The fresh Basic run covered 40 intents, 34 passed, zero detected violations, 4.05 mean calls, 491.05 ms mean latency and $0 model cost. Local Chromium reached a ₹272 preview and waited for consent. The 390px viewport had no horizontal overflow in this state. The cloud network blocked public web and Worker checks. Live verification and submission remain pending.
+
+Exercise: try doubling a ₹272 item under ₹500. Expect rejection and an unchanged cart. Run the Worker check in docs/SUBMISSION.md from a network that can reach workers.dev. If it fails, check the exact hostname and Cloudflare logs.
+
+1. Why bind confirmation to a cart revision?
+2. When should Genie ask for clarification?
+3. Why do alternative dishes still count as an exact-match failure?
+
+## 26 Dec 2026 · Phase 1 safety and agent fixes
+
+Chat → apps/web/lib/agent.ts → authenticated /api/chat-safety → session labels → shared commerce checks. The web route and page support New search and logout. packages/commerce/allergens.ts maps broad nuts to both peanut and tree nut. The session stores exclusions, never the raw chat. Shared carts use the union of active sessions on the account. Reset clears only that session's chat memory. Profile and existing cart restrictions still apply. If a term cannot be verified, Genie asks before searching. Listed ingredients cannot guarantee kitchen cross-contact safety.
+
+Named swaps select one matching line, ask if ambiguous, and offer replacements before editing. “The paneer” continues a pending swap. Dish matching and the active restaurant filter run before ranking. Numeric parsing handles thousands, strict ceilings and quantities. Local find preserves Groq edit and review actions.
+
+Before running the updated API, run npm run db:setup once on the intended database to add sessions.chat_allergens. Missing column errors mean the database still needs this step. Tests use temporary PostgreSQL. npm run build, npm test (59/59) and npm run build -w apps/web passed locally. A local production web smoke test with Basic mode rejected an old conflicting add, made no search on unknown allergy, and allowed the item after reset on an unrestricted profile. Groq precedence was tested in code without live provider calls. No deployment or fresh eval run.
+
+Exercise: with an empty cart ask “nut allergy”, then “show dosa”. Review listed allergens. Ask “sesame allergy” and verify no search tool runs.
+
+1. Why keep allergy labels on the server?
+2. Why ask which paneer when two lines match?
+3. Why filter by restaurant before ranking?
+
+## 26 Dec 2026 · Phase 2
+
+Added opt-in timing for PostgreSQL connect/query and both ends of MCP calls. Only allowlisted names and durations are recorded. The Worker uses env.HYPERDRIVE.connectionString and Smart Placement. The helper checks caching before deploy. Local Node and Render keep DATABASE_URL. Read-only profile/session reads share one snapshot. Cart writes preserve the separate lock and fresh session check. Removed the 22 ms per-word sleep. See packages/db/index.ts, packages/commerce/timing.ts, apps/api/worker.mjs and docs/CLOUDFLARE.md.
+
+npm run build, npm test (60/60) and npm run build -w apps/web passed. Local Wrangler dry run and smoke check with a local binding passed. No live configuration, deployment or hosted performance measurement. Try TWIGGY_TIMINGS=1 locally and look for db.query. Missing binding means the Worker cannot serve requests.
+
+1. Why disable caching for checkout?
+2. Why keep a separate session read after acquiring the write lock?
+3. Why can Smart Placement behave differently under real traffic?
+
+## 26 Dec 2026 · Phase 3
+
+Reworked page.tsx and style.css with a short heading, compact dish rows, mobile cart bar and desktop sidebar. Signed-out sample rows in samples.ts use the seeded Bengaluru demo results. They lead to sign-in. Authenticated choices still come from MCP. Browser checks covered guest, home, results and Explore at 360, 768 and 1280 pixels, visible keyboard focus, cart preview and selected color contrast. Try Tab to the input, then add a dish and review at 360px.
+
+The first combined eval caught five false clarifications from interpreting “food” in “jain food, gluten free” as an allergen. Fixed clause parsing and added a regression test. Final npm run build, npm test (61/61) and npm run build -w apps/web passed. Fresh local Basic run scored 34/40, zero detected violations, 4.05 mean calls and 83.3 ms mean elapsed. Hosted Groq was not measured. No scoring, fixture or tool schema changes.
+
+1. What keeps the sample menu separate from live eligibility?
+2. How does mobile review preserve explicit consent?
+3. Why did five valid requests trigger the same clarification?

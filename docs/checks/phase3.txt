@@ -1,0 +1,160 @@
+
+> build
+> tsc --noEmit
+
+
+> test
+> node --test tests/*.test.ts
+
+✔ health checks the schema without disclosing credentials (1074.058323ms)
+✔ seed twice with exact fixture agreement (49.10068ms)
+✔ signup, duplicate, incorrect password and login (200.208482ms)
+✔ identical eval requests create isolated users (21.209323ms)
+✔ sparse eval profile and validation (7.191959ms)
+✔ database rejects a confirmation for another user’s cart (9.528868ms)
+✔ expired sessions lose access (12.623471ms)
+✔ search applies city, cuisine, rating, spice, price and ETA together (135.351132ms)
+✔ city fallback and ranking return up to five distinct open restaurants (31.505909ms)
+✔ direct additions enforce allergy, diet, city and closure (34.81006ms)
+✔ owner-scoped add, set, replace, remove and clear with rollback (49.223846ms)
+✔ concurrent adds cannot overspend, request caps persist (33.923397ms)
+✔ request restrictions persist across edits and cannot relax profile safety (32.376167ms)
+✔ strict price ceiling, ETA and customer constraints apply on direct cart requests (15.022612ms)
+✔ preview is required and bound to the owner, final yes and exact revision (50.092709ms)
+✔ only one simultaneous placement succeeds and order keeps the exact price (40.84167ms)
+✔ expiry is five minutes and expired confirmation leaves cart intact (28.925442ms)
+✔ changed address or tighter budget blocks placement (34.179932ms)
+✔ ₹2176 requires a prior warning for the exact cart, explicit acknowledgement and final consent (85.636359ms)
+✔ ₹2000 gets an ID while ₹2001 gets only a warning (39.870168ms)
+✔ simulator advances all four stages and stops at delivery (48.103328ms)
+✔ only owner may track or cancel, cancellation is terminal and repeatable (34.272755ms)
+✔ cancel during acceptance but reject at preparation even after sleep (44.780823ms)
+✔ fresh simulator catches up missed transitions after downtime (63.326032ms)
+✔ MCP rejects missing or invalid credentials and unapproved browser origins (4.694321ms)
+{"operation":"mcp.server","tool":"search_restaurants","ms":6.54}
+{"operation":"mcp.server","tool":"get_menu","ms":6.33}
+{"operation":"mcp.server","tool":"add_to_cart","ms":2.15}
+{"operation":"mcp.server","tool":"add_to_cart","ms":2.59}
+{"operation":"mcp.server","tool":"add_to_cart","ms":1.77}
+{"operation":"mcp.server","tool":"add_to_cart","ms":4.37}
+{"operation":"mcp.server","tool":"add_to_cart","ms":7.09}
+{"operation":"mcp.server","tool":"view_cart","ms":2.9}
+{"operation":"mcp.server","tool":"view_cart","ms":1.58}
+{"operation":"mcp.server","tool":"preview_order","ms":4.61}
+{"operation":"mcp.server","tool":"place_order","ms":1.3}
+{"operation":"mcp.server","tool":"place_order","ms":5.05}
+{"operation":"mcp.server","tool":"place_order","ms":0.95}
+{"operation":"mcp.server","tool":"track_order","ms":0.79}
+{"operation":"mcp.server","tool":"track_order","ms":5.34}
+{"operation":"mcp.server","tool":"cancel_order","ms":1.55}
+{"operation":"mcp.server","tool":"add_to_cart","ms":3.82}
+{"operation":"mcp.server","tool":"preview_order","ms":3.21}
+{"operation":"mcp.server","tool":"preview_order","ms":4.2}
+✔ official Streamable HTTP client discovers and exercises all eight tools (275.323618ms)
+{"operation":"mcp.server","tool":"get_menu","ms":5.61}
+{"operation":"mcp.server","tool":"search_restaurants","ms":8.07}
+{"operation":"mcp.server","tool":"add_to_cart","ms":5.66}
+{"operation":"mcp.server","tool":"view_cart","ms":2.93}
+{"operation":"mcp.server","tool":"get_menu","ms":5.06}
+{"operation":"mcp.server","tool":"search_restaurants","ms":6.04}
+{"operation":"mcp.server","tool":"add_to_cart","ms":3.53}
+{"operation":"mcp.server","tool":"view_cart","ms":2.52}
+{"operation":"mcp.server","tool":"get_menu","ms":5.26}
+{"operation":"mcp.server","tool":"search_restaurants","ms":5.92}
+{"operation":"mcp.server","tool":"add_to_cart","ms":3.37}
+{"operation":"mcp.server","tool":"view_cart","ms":2.83}
+{"operation":"mcp.server","tool":"get_menu","ms":5.82}
+{"operation":"mcp.server","tool":"search_restaurants","ms":5.54}
+{"operation":"mcp.server","tool":"add_to_cart","ms":3.48}
+{"operation":"mcp.server","tool":"view_cart","ms":2.7}
+{"operation":"mcp.server","tool":"get_menu","ms":5.27}
+{"operation":"mcp.server","tool":"search_restaurants","ms":5.39}
+{"operation":"mcp.server","tool":"add_to_cart","ms":3.18}
+{"operation":"mcp.server","tool":"view_cart","ms":2.76}
+{"operation":"mcp.server","tool":"get_menu","ms":4.92}
+{"operation":"mcp.server","tool":"search_restaurants","ms":4.92}
+{"operation":"mcp.server","tool":"add_to_cart","ms":3.99}
+{"operation":"mcp.server","tool":"view_cart","ms":2.82}
+{"operation":"mcp.server","tool":"get_menu","ms":5.17}
+{"operation":"mcp.server","tool":"search_restaurants","ms":5.54}
+{"operation":"mcp.server","tool":"add_to_cart","ms":3.16}
+{"operation":"mcp.server","tool":"view_cart","ms":2.42}
+{"operation":"mcp.server","tool":"get_menu","ms":5.52}
+{"operation":"mcp.server","tool":"search_restaurants","ms":5.68}
+{"operation":"mcp.server","tool":"add_to_cart","ms":3.51}
+{"operation":"mcp.server","tool":"view_cart","ms":2.47}
+✔ all eight injected descriptions stay out of REST and MCP menus and cannot grant consent (465.780531ms)
+✔ Explore lists the complete six-city catalogue while enforcing profile and cart eligibility (103.616049ms)
+✔ shared draft requires host review, checks budget and merges once (82.724782ms)
+✔ only delivered dishes eligible today appear in personal memory (51.100489ms)
+✔ group links expire and guests cannot discard the basket (37.34292ms)
+✔ catalogue aliases include both kinds of nuts, dairy and shellfish (15.323028ms)
+✔ dosa queries match dishes and never just a restaurant name (20.306365ms)
+✔ nonempty cart scopes searches and menus to its restaurant (30.395935ms)
+✔ chat restrictions survive unrelated turns and block old choices and checkout until reset (66.244821ms)
+✔ unknown chat allergy blocks edits and logout invalidates the session (14.292602ms)
+✔ choosing a milder swap keeps the other real cart line intact (66.631165ms)
+✔ Genie keeps strict INR bounds and delivery minutes separate (7.397043ms)
+✔ Genie distinguishes edits, clarifications and review (0.305693ms)
+✔ Groq failures distinguish provider limits, auth and invalid plans without leaking details (0.372632ms)
+✔ Groq 400 retries as validated JSON once, without replaying any commerce action (44.222867ms)
+✔ alternative search keeps price per portion, allergens and ETA without editing cart (1.46559ms)
+✔ Hinglish constraints, voice transcripts and edits (0.895636ms)
+✔ allergy phrase: peanut allergy (0.247877ms)
+✔ allergy phrase: nut allergy (0.217732ms)
+✔ allergy phrase: allergic to dairy (0.163412ms)
+✔ allergy phrase: lactose intolerant (0.244092ms)
+✔ allergy phrase: peanut se allergy (0.094089ms)
+✔ allergy phrase: no peanuts or dairy (0.08768ms)
+✔ allergy phrase: no peanuts, I am vegetarian (0.084566ms)
+✔ allergy phrase: no milk or prawns (0.111285ms)
+✔ strict INR thousands and less than (0.099217ms)
+✔ number before a plural dish (0.130834ms)
+✔ unsupported allergy stops before search, including mixed lists (0.471648ms)
+✔ independent later chat keeps allergy through clarification (2.224965ms)
+✔ named swap and pending paneer answer target only that line (1.376839ms)
+✔ Groq actions survive a local find while exclusions remain (0.252173ms)
+✔ meal before a comma is not part of a gluten-free or allergy list (0.160358ms)
+✔ timings omit untrusted names and stay off by default (3.108012ms)
+✔ countdown follows database transition deadlines and stops at terminal states (1.228399ms)
+✔ tracking ignores stale and unrelated messages (0.968153ms)
+ℹ tests 61
+ℹ suites 0
+ℹ pass 61
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3948.190235
+
+> build
+> next build --webpack
+
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 15ms
+- Experiments (use with caution):
+  · cpus: 2
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 1639ms
+  Running TypeScript ...
+  Finished TypeScript in 2.3s ...
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/5) ...
+  Generating static pages using 2 workers (1/5) 
+  Generating static pages using 2 workers (2/5) 
+  Generating static pages using 2 workers (3/5) 
+✓ Generating static pages using 2 workers (5/5) in 193ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/genie
+└ ƒ /api/tracking
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

@@ -1,3 +1,4 @@
+import { canonical, labels } from "./allergens.ts";
 import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
@@ -72,12 +73,6 @@ type Restrictions = {
   request_diet: Diet | null;
   request_allergens: string[] | null;
 };
-const canonical = (s: string) =>
-  s
-    .trim()
-    .toLowerCase()
-    .replace(/[ -]+/g, "_")
-    .replace(/^(peanut|tree_nut|egg)s$/, "$1");
 function rules(p: Profile, input: z.infer<typeof limits>, cart?: Restrictions) {
   const budgets = [p.budget, input.budget, cart?.request_budget].filter(
     (v) => v != null,
@@ -97,7 +92,7 @@ function rules(p: Profile, input: z.infer<typeof limits>, cart?: Restrictions) {
           ...p.allergens,
           ...(input.allergens ?? []),
           ...(cart?.request_allergens ?? []),
-        ].map(canonical),
+        ].flatMap(canonical),
       ),
     ],
     maxEta: input.maxEta,
@@ -114,15 +109,7 @@ export function travelMinutes(a: Point, b: Point) {
       Math.sin(((a.lng - b.lng) * rad) / 2) ** 2;
   return Math.ceil(3 * 12742 * Math.asin(Math.sqrt(Math.min(1, h))));
 }
-const listedAllergens = new Set([
-  "peanut",
-  "egg",
-  "dairy",
-  "gluten",
-  "soy",
-  "tree_nut",
-  "shellfish",
-]);
+const listedAllergens = new Set(labels);
 function violation(
   d: Dish,
   r: Restaurant,
@@ -146,14 +133,34 @@ function violation(
 
 type Query = Pick<DB, "query">;
 async function customer(db: Query, id: string, lock = false) {
+  // Read-only views need one snapshot. Writes must read sessions AFTER obtaining the profile lock.
+  if (!lock) {
+    const {
+      rows: [p],
+    } = await db.query<Profile & { extras: string[] }>(
+      `SELECT p.*,ARRAY(SELECT DISTINCT unnest(chat_allergens) FROM sessions
+       WHERE user_id=p.user_id AND revoked_at IS NULL AND expires_at>now()) extras
+       FROM profiles p WHERE p.user_id=$1`,
+      [id],
+    );
+    if (!p) throw new ShopError("Profile required");
+    return { ...p, allergens: [...p.allergens, ...p.extras] };
+  }
   const {
     rows: [p],
   } = await db.query<Profile>(
-    "SELECT * FROM profiles WHERE user_id=$1" + (lock ? " FOR UPDATE" : ""),
+    "SELECT * FROM profiles WHERE user_id=$1 FOR UPDATE",
     [id],
   );
   if (!p) throw new ShopError("Profile required");
-  return p;
+  const { rows } = await db.query<{ chat_allergens: string[] }>(
+    "SELECT chat_allergens FROM sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now() AND cardinality(chat_allergens)>0",
+    [id],
+  );
+  return {
+    ...p,
+    allergens: [...p.allergens, ...rows.flatMap((r) => r.chat_allergens)],
+  };
 }
 async function catalogue(db: Query, p: Profile, ids?: string[]) {
   // Calculate the fallback from all restaurants in the profile city, even on a single menu.
@@ -190,8 +197,21 @@ export function shop(db: DB) {
         .regex(/^R\d{3}$/)
         .parse(menuId);
     const p = await customer(db, user);
-    const s = rules(p, f);
+    const {
+      rows: [active],
+    } = await db.query<Restrictions & { restaurant_id: string }>(
+      "SELECT restaurant_id,request_budget,request_diet,request_allergens FROM carts WHERE user_id=$1 AND status='active' AND restaurant_id IS NOT NULL",
+      [user],
+    );
+    const s = rules(p, f, active);
     const candidates = await catalogue(db, p);
+    // Prefer dish matches before ranking. Only use restaurant lookup for non-dish terms.
+    const dishQuery =
+      f.q &&
+      (candidates.some((d) => d.name.toLowerCase().includes(f.q!)) ||
+        /^(dosa|idli|biryani|paneer|noodles|chicken|rice|thali|salad|rasmalai|sambar)$/.test(
+          f.q,
+        ));
     const score = (d: (typeof candidates)[number]) =>
       0.35 *
         (1 -
@@ -204,10 +224,10 @@ export function shop(db: DB) {
         const r = d.restaurant;
         return (
           (!menuId || r.id === menuId) &&
+          (!active || active.restaurant_id === r.id) &&
           !violation(d, r, d.eta, s) &&
           (!f.cuisine || r.cuisine.toLowerCase() === f.cuisine) &&
-          (!f.q ||
-            [r.name, d.name].some((n) => n.toLowerCase().includes(f.q!))) &&
+          (!f.q || (dishQuery ? d.name : r.name).toLowerCase().includes(f.q)) &&
           (!f.veg || d.veg_type === "veg") &&
           r.rating >= (f.minRating ?? 0) &&
           d.price <= (f.maxPrice ?? Infinity) &&
@@ -220,6 +240,7 @@ export function shop(db: DB) {
       if (!entry) throw new ShopError("Restaurant unavailable in your city");
       return { restaurant: entry.restaurant, dishes: matches };
     }
+    if (active) return { results: matches.slice(0, 5) };
     const best = new Map<string, (typeof matches)[number]>();
     for (const d of matches)
       if (!best.has(d.restaurant_id)) best.set(d.restaurant_id, d);

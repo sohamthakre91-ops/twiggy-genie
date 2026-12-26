@@ -3,6 +3,8 @@
   "main": "apps/api/worker.mjs",
   "compatibility_date": "2026-01-15",
   "compatibility_flags": ["nodejs_compat"],
+  "placement": {"mode":"smart"},
+  "hyperdrive": [],
   "workers_dev": true,
   "preview_urls": false
 }

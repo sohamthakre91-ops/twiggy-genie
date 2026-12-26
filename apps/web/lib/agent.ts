@@ -1,3 +1,5 @@
+import { timer } from "../../../packages/commerce/timing.ts";
+import { exclusions, labels } from "../../../packages/commerce/allergens.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { generateText, tool, Output } from "ai";
@@ -51,7 +53,9 @@ const plan = z.object({
   minSpice: z.int().min(0).max(5).optional(),
   allergens: z.array(z.string()).optional(),
 });
-type Plan = z.infer<typeof plan>;
+type Plan = z.infer<typeof plan> & {
+  pending?: "quantity" | "less_spicy" | "allergy";
+};
 export type Choice = { dish: Dish; edit: Record<string, unknown> };
 export type Reply = {
   text: string;
@@ -166,6 +170,8 @@ function normalize(text: string) {
   return text
     .toLowerCase()
     .trim()
+    .replace(/(\d),(?=\d{3}\b)/g, "$1")
+    .replace(/\bless than\b/g, "under")
     .replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 2406))
     .replace(/(?:कम तीखा|kam (?:teekha|tikha))/g, "less spicy")
     .replace(/तीखा|\b(?:teekh[ai]|tikh[ai]|masaledar)\b/g, "spicy")
@@ -194,6 +200,72 @@ function normalize(text: string) {
     )
     .replace(/^(?:cart dikhao|order dikhao|कार्ट दिखाओ)$/, "review");
 }
+// Parse exclusions independently of Groq, including lists and Hindi suffixes.
+export function allergyTerms(text: string) {
+  // A comma after a meal request starts a separate allergy clause.
+  const t = normalize(text)
+    .replace(
+      /\b(food|meal|lunch|dinner|breakfast|dishes?|dosa[s]?|idli|biryani|thali|salad|noodles|rice)\s*,/g,
+      "$1. ",
+    )
+    .replace(
+      /(,|\band\b)\s*(?=(?:i|i'm|please|without|no|avoid|spicy|veg|jain|under|show|order|find|in|with)\b)/g,
+      ". ",
+    );
+  const found: string[] = [];
+  let unresolved = false;
+  const word = "(?:tree[ _-]nuts?|[a-z]+)";
+  const list =
+    word +
+    "(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or|aur)\\s+|\\s*[/&]\\s*)" +
+    word +
+    ")*";
+  function collect(group: string) {
+    for (const term of group
+      .split(/\s*(?:,|\/|&|\b(?:or|and|aur)\b)\s*/)
+      .filter(Boolean)) {
+      const names = exclusions([term]);
+      if (names.every((a) => labels.includes(a))) found.push(...names);
+      else unresolved = true;
+    }
+  }
+  for (const match of t.matchAll(
+    new RegExp(
+      "\\b(?:allergic to|allergy to|allergies to|without|avoid|no)\\s+(" +
+        list +
+        ")\\b",
+      "g",
+    ),
+  ))
+    collect(match[1]);
+  for (const match of t.matchAll(
+    new RegExp(
+      "\\b(" +
+        list +
+        ")(?: se)?(?:\\s+(?:allerg(?:y|ies)|intoleran(?:t|ce))|[- ]free)\\b",
+      "g",
+    ),
+  ))
+    collect(match[1]);
+  if (/\b(?:allerg(?:y|ies|ic)|intoleran(?:ce|t))\b/.test(t) && !found.length)
+    unresolved = true;
+  return { allergens: [...new Set(found)], unresolved };
+}
+export function mergePlan(local: Plan, model: Plan): Plan {
+  const useModel =
+    local.action === "clarify" ||
+    (local.action === "find" &&
+      ["quantity", "review", "less_spicy"].includes(model.action));
+  return {
+    ...model,
+    ...local,
+    action: useModel ? model.action : local.action,
+    allergens: exclusions([
+      ...(model.allergens ?? []),
+      ...(local.allergens ?? []),
+    ]),
+  };
+}
 export function basic(text: string): Plan {
   const t = normalize(text)
     .trim()
@@ -214,31 +286,23 @@ export function basic(text: string): Plan {
   if (/jain/.test(t)) p.diet = "jain";
   else if (/\bveg(etarian)?\b/.test(t) && !/non[- ]?veg/.test(t))
     p.diet = "veg";
-  const exclude = [
-    "dairy",
-    "egg",
-    "peanut",
-    "shellfish",
-    "gluten",
-    "soy",
-    "tree nut",
-  ].filter((a) =>
-    new RegExp(
-      "(no|without|allergic to|avoid) " + a + "|" + a + "[- ]free",
-    ).test(t),
-  );
-  if (exclude.length) p.allergens = exclude.map((a) => a.replace(" ", "_"));
+  const { allergens } = allergyTerms(t);
+  if (allergens.length) p.allergens = allergens;
   if (/dessert/.test(t)) p.cuisine = "Desserts";
   if (/chinese/.test(t)) p.cuisine = "Chinese";
   if (/south indian/.test(t)) p.cuisine = "South Indian";
   if (/north indian/.test(t)) p.cuisine = "North Indian";
   const q = t.match(
-    /(?:paneer |chicken |egg |mutton )?biryani|egg fried rice|prawn curry|dosa|idli|paneer|noodles|chicken|rice|thali|salad|rasmalai|sambar/,
+    /(?:paneer |chicken |egg |mutton )?biryani|egg fried rice|prawn curry|masala dosa|dosa|idli|paneer|noodles|chicken|rice|thali|salad|rasmalai|sambar/,
   )?.[0];
   if (q) p.q = q;
   const from = t.match(/\bfrom (.+?)(?:,|$)/);
   if (from) p.q = from[1];
-  const n = t.match(/(?:make it|order|for|set to)\s+(two|one|three|\d+)/)?.[1];
+  const n =
+    t.match(
+      /\b(two|one|three|\d+)\s+(?=(?:masala |paneer |chicken )?(?:dosa|idli|biryani|thali|salad)s?\b)/,
+    )?.[1] ??
+    t.match(/(?:make it|order|for|set to)\s+(two|one|three|\d+)/)?.[1];
   if (n)
     p.quantity =
       ({ two: 2, one: 1, three: 3 } as Record<string, number>)[n] ?? Number(n);
@@ -258,7 +322,9 @@ export async function connect(token: string, trace: (name: string) => void) {
   );
   async function call<T>(name: string, args: Record<string, unknown> = {}) {
     trace(name);
-    const result = await client.callTool({ name, arguments: args });
+    const result = await client
+      .callTool({ name, arguments: args })
+      .finally(timer("mcp.client", name));
     if (result.isError || !result.structuredContent) {
       const part = Array.isArray(result.content) ? result.content[0] : null;
       throw new UserError(
@@ -294,31 +360,69 @@ export async function chat(
   call: Call,
   text: string,
   previous?: unknown,
+  remember?: (names: string[], clarified: boolean) => Promise<string[]>,
 ): Promise<Reply> {
-  const cart = await call<Cart>("view_cart");
+  const prior = previous
+    ? plan
+        .extend({
+          pending: z.enum(["quantity", "less_spicy", "allergy"]).optional(),
+        })
+        .parse(previous)
+    : undefined;
   const local = basic(text);
+  const stated = allergyTerms(text);
+  const answer = exclusions([normalize(text).replace(/[.!?]$/, "")]);
+  const explicitAnswer = answer.every((a) => labels.includes(a));
+  const pending = prior?.pending === "allergy";
+  const known = stated.allergens.length
+    ? stated.allergens
+    : explicitAnswer && pending
+      ? answer
+      : [];
+  const previousAllergies = prior?.allergens ?? [];
+  const stored = remember
+    ? await remember(
+        [...known, ...(stated.unresolved ? ["unknown"] : [])],
+        pending && explicitAnswer,
+      )
+    : [
+        ...previousAllergies,
+        ...known,
+        ...(stated.unresolved || (pending && !known.length) ? ["unknown"] : []),
+      ];
+  const allergyQuestion = (values: string[]): Reply => ({
+    kind: "clarify",
+    text: "Which listed allergen should I exclude (peanut, tree nuts, dairy, egg, gluten, soy or shellfish)? I cannot verify unlisted allergens.",
+    context: {
+      action: "clarify",
+      pending: "allergy",
+      allergens: values.filter((a) => labels.includes(a)),
+    },
+  });
+  if (stored.includes("unknown")) return allergyQuestion(stored);
+  if (stored.length)
+    local.allergens = exclusions([...stored, ...(local.allergens ?? [])]);
+  if (pending && explicitAnswer) local.action = "clarify";
+  const cart = await call<Cart>("view_cart");
+
   const hindi =
     normalize(text) !== text.trim().toLowerCase() ||
     /chahiye|dikhao|batao/i.test(text);
-  const prior = previous ? plan.parse(previous) : undefined;
+
   const mode = process.env.GROQ_API_KEY ? "groq" : "basic";
   let parsed: Plan = local,
     usage: Reply["usage"];
-  if (mode === "groq") {
+  if (mode === "groq" && !prior?.pending) {
     try {
       const ai = await interpret(normalize(text), cart.items.length);
       usage = ai.usage;
-      parsed = {
-        ...ai.parsed,
-        ...local,
-        action: local.action === "clarify" ? ai.parsed.action : local.action,
-        allergens: [
-          ...new Set([
-            ...(ai.parsed.allergens ?? []),
-            ...(local.allergens ?? []),
-          ]),
-        ],
-      };
+      parsed = mergePlan(local, ai.parsed);
+      if (parsed.allergens?.some((a) => !labels.includes(a))) {
+        await remember?.(["unknown"], false);
+        return allergyQuestion(parsed.allergens);
+      }
+      if (parsed.allergens?.some((a) => !stored.includes(a)))
+        await remember?.(parsed.allergens, false);
     } catch (error) {
       const failure = groqFailure(error);
       if (
@@ -354,27 +458,65 @@ export async function chat(
       parsed.action = "less_spicy";
     }
   }
-  const { action, quantity = 1, ...query } = parsed;
+  if (
+    (prior?.pending === "less_spicy" || prior?.pending === "quantity") &&
+    !/^(?:review|checkout|order|find|show)\b/i.test(text)
+  ) {
+    const { pending, ...saved } = prior;
+    parsed = { ...saved, action: prior.pending, allergens: local.allergens };
+  }
+  const { action, pending: ignored, quantity = 1, ...query } = parsed;
   const meta = { mode, usage };
-  const ask = (text: string): Reply => ({ ...meta, text, kind: "clarify" });
+  const ask = (text: string): Reply => ({
+    ...meta,
+    text,
+    kind: "clarify",
+    context: parsed,
+  });
   if (action === "review") return { ...meta, ...(await review(call)) };
   if (action === "clarify") return ask("Which dish or cuisine would you like?");
   if (action === "quantity" || action === "less_spicy") {
-    if (cart.items.length !== 1)
-      return ask(
-        "Which dish should I change? Use the cart controls to select one.",
-      );
-    const line = cart.items[0];
+    const target = normalize(text)
+      .replace(/^(?:swap|replace|change|make)\s+/, "")
+      .replace(/^the\s+/, "")
+      .split(/\s+(?:for|with|less|milder|to)\b/)[0]
+      .trim();
+    const named =
+      target &&
+      !/^(it|that|something|less spicy|milder|make it two|this)$/.test(target);
+    const candidates = cart.items.filter(
+      (d) => named && d.name.toLowerCase().includes(target),
+    );
+    const specified =
+      prior?.pending ||
+      (/^(swap|replace)\s/i.test(text) && named) ||
+      (local.q && !cart.items[0]?.name.toLowerCase().includes(local.q));
+    const line =
+      candidates.length === 1
+        ? candidates[0]
+        : cart.items.length === 1 && !specified
+          ? cart.items[0]
+          : undefined;
+    if (!line)
+      return {
+        ...ask("Which dish should I change?"),
+        context: { ...parsed, pending: action },
+      };
     if (action === "quantity") {
       if (!parsed.quantity) return ask("How many portions would you like?");
       const updated = await call<Cart>("add_to_cart", {
         action: "set",
+        allergens: query.allergens,
+        budget: query.budget,
+        diet: query.diet,
+        maxEta: query.maxEta,
         dishId: line.id,
         quantity,
       });
       return {
         ...meta,
         kind: "edit",
+        context: parsed,
         cart: updated,
         text: "Updated your cart to " + quantity + " portions.",
       };
@@ -385,10 +527,13 @@ export async function chat(
     const choices = menu.dishes
       .filter(
         (d) =>
+          !cart.items.some((item) => item.id === d.id) &&
           d.spice_level < line.spice_level &&
           (!query.maxEta || d.eta <= query.maxEta) &&
           !query.allergens?.some((a) => d.allergens.includes(a)) &&
-          d.price * line.quantity <=
+          (cart.total ?? line.subtotal ?? 0) -
+            (line.subtotal ?? 0) +
+            d.price * line.quantity <=
             Math.min(cart.budget ?? Infinity, query.budget ?? Infinity),
       )
       .slice(0, 3)
@@ -407,6 +552,7 @@ export async function chat(
     return {
       ...meta,
       kind: "swap",
+      context: parsed,
       choices,
       text: choices.length
         ? "Choose a milder replacement."
@@ -416,7 +562,10 @@ export async function chat(
   const { diet, allergens, budget, maxEta } = query;
   if (quantity < 1 || quantity > 99)
     return ask("How many portions from 1 to 99?");
-  const ceiling = Math.min(cart.budget ?? Infinity, budget ?? Infinity);
+  const ceiling = Math.max(
+    0,
+    Math.min(cart.budget ?? Infinity, budget ?? Infinity) - (cart.total ?? 0),
+  );
   const searchFilters = {
     ...query,
     ...(Number.isFinite(ceiling)
@@ -448,7 +597,12 @@ export async function chat(
     alternative = true;
   }
   const choices = results
-    .filter((d) => budget == null || d.price * quantity <= budget)
+    .filter(
+      (d) =>
+        (!cart.items.length ||
+          d.restaurant_id === cart.items[0].restaurant_id) &&
+        d.price * quantity <= ceiling,
+    )
     .slice(0, 3)
     .map((dish) => ({
       dish,

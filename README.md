@@ -1,14 +1,25 @@
-# twiggy-genie
-## Run the commerce API and MCP server
+# Twiggy Genie
 
-Use Node 24. From the repository root run `npm ci`, `npm run build` (type checks) and `npm test` (temporary PostgreSQL, no Neon credentials required). Put DATABASE_URL privately in the root .env or backend runtime environment. Use the Neon PostgreSQL URI with sslmode=verify-full. Run `npm run db:setup` against a dedicated database and `npm start`. Default port is 3001.
+[Open Genie](https://twiggy-genie-sohaam.vercel.app) · [API health](https://twiggy-genie-api.sohamthakre91.workers.dev/health) · [Architecture](ARCHITECTURE.md) · [Evaluation](#evaluation) · [Walkthrough](docs/SUBMISSION.md)
 
-### Test token and Inspector
+Order from 120 restaurants across six cities through chat or an authenticated MCP client. Both use the same cart, safety checks and simulated delivery service. The catalogue contains 3,000 dishes. No payment is taken.
 
-In a second PowerShell terminal, obtain a fresh evaluation account. Use your deployed HTTPS origin instead of the local base when available.
+**Try a demo** opens a fresh Bengaluru account with a vegetarian diet, a peanut exclusion and a ₹500 budget. Ask “Spicy veg under ₹300 in 30 minutes, no peanuts”. Pick a dish, open the tool trace and review the cart. Try “make it two” to see the budget check. Confirm only after checking the total.
+
+![Genie demo with food suggestions, voice controls and live cart](docs/genie.png)
+
+## Connect an MCP client
+
+| Purpose | URL |
+| --- | --- |
+| Streamable HTTP | `https://twiggy-genie-api.sohamthakre91.workers.dev/mcp` |
+| Fresh user | `POST https://twiggy-genie-api.sohamthakre91.workers.dev/api/eval/token` |
+| Backup API | `https://twiggy-genie-6oxi.onrender.com` |
+
+Run the following in PowerShell with Node 24. The response has the form `{"token":"..."}`. Use the same origin for token creation and MCP. To test locally, change the base to `http://127.0.0.1:3001` after starting the API.
 
 ```powershell
-$base = "http://127.0.0.1:3001"
+$base = "https://twiggy-genie-api.sohamthakre91.workers.dev"
 $user = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType "application/json" -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 $auth = "Authorization: Bearer $($user.token)"
 npx --yes @modelcontextprotocol/inspector@2.20.0 --cli "$base/mcp" --header $auth --method tools/list
@@ -32,25 +43,27 @@ Search is read-only. Pass stricter request limits on cart edits. Prices are incl
 
 Show the exact preview. Above ₹2,000 the first preview gives only a warning and summary. After a separate acknowledgement call preview_order with {"answer":"yes","acknowledgeHighValue":true}. Wait for final human consent before placement. The ID is valid once for five minutes and bound to user and cart revision. The agent must collect actual consent. The server checks the submitted acknowledgement and state. Cancellation closes when preparation begins. Tool errors use isError and text. Authentication errors return HTTP 401.
 
-## Genie web app
+## Run the commerce API and MCP server
 
-The deployed API origin is https://twiggy-genie-6oxi.onrender.com and its Streamable HTTP endpoint is https://twiggy-genie-6oxi.onrender.com/mcp. Render Free can sleep. Allow time for the first request.
+Use Node 24. From the repository root run `npm ci`, `npm run build` (type checks) and `npm test` (temporary PostgreSQL, no Neon credentials required). Put DATABASE_URL privately in the root .env or backend runtime environment. Use the Neon PostgreSQL URI with sslmode=verify-full. Run `npm run db:setup` against a dedicated database and `npm start`. Default port is 3001.
+
+## Genie web app
 
 Copy apps/web/.env.example to apps/web/.env.local. Set TWIGGY_API_URL to the API origin without /mcp or a trailing slash. Leave GROQ_API_KEY empty for local Basic rules or supply a private Groq key for intent extraction. GROQ_MODEL selects a tool-capable model. Restart after changing variables. Never expose keys with NEXT_PUBLIC_.
 
 From the root run `npm run dev -w apps/web`, open http://localhost:3000 and try the demo. Ask for “spicy veg under ₹300 in 30 minutes, no peanuts”. Choose a dish, try “make it two”, review the total and confirm only if correct. Orders are simulated.
 
-For production run `npm run build -w apps/web` then `npm start -w apps/web`. On Vercel Hobby import the repo with apps/web as root, enable files outside that directory, use Next.js defaults and Node 24. Set the same three server variables there using the Render origin. Keep DATABASE_URL on Render. Verify the Groq trace and an order on the deployed site. Public demos can consume free quota.
+For production run `npm run build -w apps/web` then `npm start -w apps/web`. On Vercel Hobby import the repo with apps/web as root, enable files outside that directory, use Next.js defaults and Node 24. Set the same three server variables there using the Worker origin. Use a cache-disabled Hyperdrive binding on Workers and private DATABASE_URL for local Node and Render. Verify the Groq trace and an order on the deployed site. Public demos can consume free quota.
 
 ## Evaluation
 
 Start the seeded API and production web server locally with the example defaults. In another terminal run `node evals/run.mjs` from the root. This creates fresh users and simulated orders. Use an isolated database. GENIE_URL selects the web origin. To evaluate Groq, configure the web key, restart the web server and set `$env:EVAL_MODE="groq"` in PowerShell before running the script. Set INPUT_USD_PER_M and OUTPUT_USD_PER_M to current model rates for a dollar estimate. Missing pricing means unknown cost. Resume by repeating the command. Move the checkpoint under evals/runs before changing backend, model or code for a fresh run.
 
-Local alternatives update based on 1e1a995 with temporary PostgreSQL, Basic rules, no model or provider pricing involved. [Per-case measurements](evals/basic-results.jsonl) cover all supplied IDs 1–40.
+Fresh local run on 26 Dec 2026 using the combined phase 1–3 changes, Node 24, temporary PostgreSQL, Express and a production Next.js build. Basic mode used deterministic parsing without a model. These timings exclude internet and provider latency. [Per-case measurements](evals/basic-results.jsonl) cover all supplied IDs 1–40.
 
 | Task success | Detected constraint violations | Mean MCP calls | Mean elapsed per case | Model tokens | Model cost |
 | --- | --- | --- | --- | --- | --- |
-| 34/40 (85%) | 0 | 4.05 | 465.075 ms | 0 | $0 |
+| 34/40 (85%) | 0 | 4.05 | 83.3 ms | 0 | $0 |
 
 The runner sends the supplied message through the web route. It checks clarification or refusal where requested. For ordinary matches a scripted customer selects the first result, reviews, explicitly confirms and tracks. Checks include profile restrictions, price, city, opening status and premature placement. This is a limited automated score. It cannot establish full conversational quality, injection resistance or Groq performance.
 
@@ -78,11 +91,9 @@ After approving an order, leave the chat open. One stage takes about a minute. T
 
 The browser opens a same-origin EventSource at /api/tracking?id=ORDER_UUID. The Next.js route uses the HttpOnly cookie to call the existing MCP track_order tool. It checks at most 12 seconds apart under normal conditions, sends changed statuses and heartbeat comments, then rotates the connection after about 44 seconds. EventSource reconnects automatically. Delivered and cancelled orders stop the subscription. Refresh can retry a disconnected stream. Reloading restores the latest order ID for this browser. The server always verifies ownership.
 
-### Publish on free tiers
+## Deployment
 
-1. Push the API and web changes together. Confirm Render has deployed the same commit on main. Use the repository root, Node 24, npm ci --include=dev && npm run build, and npm start. Leave DATABASE_URL on Render.
-2. Import the GitHub repo into Vercel Hobby. Select Next.js, Node 24, apps/web as Root Directory and include files outside the root directory. Use the standard build and install settings. Set TWIGGY_API_URL to the public HTTPS Render origin without a trailing slash, GROQ_MODEL to openai/gpt-oss-120b and GROQ_API_KEY privately. Do not use NEXT_PUBLIC_ for secrets.
-3. Verify the production URL in a private window. Try a demo, check Explore, add a dish, review and explicitly confirm. Reload after acceptance and verify progress up to delivery. On a second order cancel before preparation. Verify that the hosted service displays the Groq mode and responds to a chat prompt.
+Follow the [Cloudflare rollout and rollback guide](docs/CLOUDFLARE.md). Deploy the Worker separately from GitHub pushes. Keep Render as a fallback. Run `node apps/api/check-worker.mjs https://twiggy-genie-api.sohamthakre91.workers.dev` to check the database, token endpoint, eight tool definitions, cart and search. The check creates a disposable user. Verify signup and checkout separately.
 
 ## Try voice, Hinglish, favourites and group ordering
 

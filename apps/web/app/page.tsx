@@ -1,11 +1,12 @@
 "use client";
 import { Group, Voice, Usual } from "./bonus";
+import { samples } from "./samples";
 import { Tracker } from "./delivery";
 import { acceptUpdate, finished } from "../lib/tracking";
 import Explore from "./explore";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
-  Sparkles,
+  Search,
   Send,
   Salad,
   Soup,
@@ -124,7 +125,7 @@ export default function Home() {
     pick([]);
     expand(false);
     setPickError(false);
-    if (!p) return;
+    if (!p || messages.length) return;
     let active = true;
     send("picks")
       .then(async (r) => {
@@ -146,7 +147,7 @@ export default function Home() {
     return () => {
       active = false;
     };
-  }, [p]);
+  }, [p, cart.revision, messages.length === 0]);
   const end = useRef<HTMLDivElement>(null);
   const last = messages.at(-1);
   function dialog(name: string) {
@@ -308,9 +309,23 @@ export default function Home() {
       setBusy(false);
     }
   }
+  async function startOver() {
+    setBusy(true);
+    try {
+      if (!(await send("reset")).ok) throw Error();
+      set([]);
+      fail("");
+      await run("cart");
+    } catch {
+      fail("Could not restart. Please retry.");
+    } finally {
+      setBusy(false);
+    }
+  }
   function ask(text: string) {
     if (!text.trim() || busy) return;
     type("");
+    if (/^(start over|new search)[.!]?$/i.test(text.trim())) return startOver();
     if (
       /^(yes|haan|हाँ|हां)[.!।]?$/i.test(text.trim()) &&
       last?.kind === "review"
@@ -343,9 +358,9 @@ export default function Home() {
         <div className="nav">
           <b className="logo">
             <Leaf />
-            Twiggy <em>Genie</em>
+            Twiggy Genie
           </b>
-          <i className="tagline">The Green Table</i>
+
           {p && (
             <>
               <button
@@ -374,7 +389,7 @@ export default function Home() {
           </span>
           {p ? (
             <>
-              <button onClick={() => dialog("save")}>
+              <button aria-label="Edit profile" onClick={() => dialog("save")}>
                 <UserRound />
                 {p.diet}
               </button>
@@ -387,6 +402,7 @@ export default function Home() {
           )}
           <a
             href="#cart"
+            aria-label="View cart"
             onClick={(e) => {
               e.preventDefault();
               document.getElementById("cart")?.scrollIntoView();
@@ -449,18 +465,8 @@ export default function Home() {
           ) : (
             <>
               {messages.length === 0 && (
-                <div className="hero">
-                  <img src="/dosa.webp" alt="Masala dosa and chutneys" />
-                  <h1>
-                    Hungry,
-                    <br />
-                    <span>{p?.city || "India"}?</span>
-                  </h1>
-                  <p>
-                    {p
-                      ? "Tell Genie what you’re craving. We’ll check your diet, budget and listed allergens."
-                      : "Your personal food assistant. Find a meal that fits your taste and budget."}
-                  </p>
+                <div className="intro">
+                  <h1>{p ? "Order in " + p.city : "What are you craving?"}</h1>
                   {!p && (
                     <div className="actions">
                       <button
@@ -490,10 +496,7 @@ export default function Home() {
                   <button
                     disabled={busy}
                     style={{ marginLeft: "auto" }}
-                    onClick={() => {
-                      set([]);
-                      fail("");
-                    }}
+                    onClick={startOver}
                   >
                     New search
                   </button>
@@ -521,7 +524,7 @@ export default function Home() {
                                 run("menu", { id: d.restaurant_id, edit })
                               }
                             >
-                              {d.restaurant.name} ↗
+                              {d.restaurant.name} <ArrowRight aria-hidden />
                             </button>
                           ) : (
                             d.restaurant.name
@@ -583,30 +586,22 @@ export default function Home() {
                 </p>
               )}
               <div ref={end} />
-              {p && cart.items.length > 0 && last?.kind !== "review" && (
-                <button
-                  className="mobileCart primary wide"
-                  disabled={busy}
-                  onClick={() => run("review")}
-                >
-                  Review cart · ₹{cart.total}
-                </button>
-              )}
-              {p && (
+              {
                 <form
                   className="composer"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    ask(input);
+                    if (p) ask(input);
+                    else dialog("login");
                   }}
                 >
-                  <Sparkles className="magic" />
+                  <Search aria-hidden />
                   <input
                     aria-label="Ask Genie"
                     maxLength={600}
                     value={input}
                     onChange={(e) => type(e.target.value)}
-                    placeholder="What are you craving?"
+                    placeholder="Try spicy veg under ₹300"
                   />
                   <button
                     disabled={busy || !input.trim()}
@@ -616,29 +611,35 @@ export default function Home() {
                     <Send />
                   </button>
                 </form>
-              )}
+              }
               {p && <Voice fill={type} last={last} busy={busy} />}
-              {p && !messages.length && (
+              {!messages.length && (
                 <>
                   <div className="quick">
                     {suggestions.map(([s, Icon]) => (
-                      <button key={s} disabled={busy} onClick={() => ask(s)}>
+                      <button
+                        key={s}
+                        disabled={busy}
+                        onClick={() => (p ? ask(s) : type(s))}
+                      >
                         <Icon />
                         {s}
                       </button>
                     ))}
                   </div>
-                  <Usual
-                    key={JSON.stringify([cart.revision, order?.status, p])}
-                    send={send}
-                    busy={busy}
-                    add={(dishId) =>
-                      run("edit", { action: "add", dishId, quantity: 1 })
-                    }
-                  />
+                  {p && (
+                    <Usual
+                      key={JSON.stringify([cart.revision, order?.status, p])}
+                      send={send}
+                      busy={busy}
+                      add={(dishId) =>
+                        run("edit", { action: "add", dishId, quantity: 1 })
+                      }
+                    />
+                  )}
                   <div id="picks" className="row">
-                    <h2>Picked for you in {p.city}</h2>
-                    {picks.length > 2 && (
+                    <h2>{p ? "Picked for you" : "Bengaluru demo menu"}</h2>
+                    {p && picks.length > 3 && (
                       <button
                         className="more"
                         onClick={() => expand(!expanded)}
@@ -651,8 +652,8 @@ export default function Home() {
                     <p>Couldn’t load picks. Try asking Genie above.</p>
                   )}
                   <div className="picks">
-                    {picks
-                      .slice(0, expanded ? 5 : 2)
+                    {(p ? picks : samples)
+                      .slice(0, expanded ? 5 : 3)
                       .map(({ dish: d, edit }) => (
                         <div className="pick" key={d.id}>
                           <Plate name={d.name} />
@@ -671,7 +672,11 @@ export default function Home() {
                               <button
                                 className="primary"
                                 disabled={busy}
-                                onClick={() => run("edit", edit, d.name)}
+                                onClick={() =>
+                                  p && edit
+                                    ? run("edit", edit, d.name)
+                                    : dialog("login")
+                                }
                               >
                                 Add <Plus />
                               </button>
@@ -680,14 +685,22 @@ export default function Home() {
                         </div>
                       ))}
                   </div>
-                  <button
-                    className="wide"
-                    disabled={busy}
-                    onClick={openExplore}
-                  >
-                    Explore all restaurants <ArrowRight />
-                  </button>
-                  {!!picks.length && (
+                  {p && (
+                    <button
+                      className="wide"
+                      disabled={busy}
+                      onClick={openExplore}
+                    >
+                      Explore all restaurants <ArrowRight />
+                    </button>
+                  )}
+                  {!p && (
+                    <small className="note">
+                      Sample dishes · Sign in or try the demo to check current
+                      availability.
+                    </small>
+                  )}
+                  {p && !!picks.length && (
                     <small className="note">
                       Illustrative images ·{" "}
                       <details>
@@ -701,7 +714,36 @@ export default function Home() {
             </>
           )}
         </section>
-        <aside id="cart">
+        {p && (
+          <div className="cartbar">
+            <button
+              onClick={() => {
+                const el = document.getElementById("cart");
+                el?.focus();
+                el?.scrollIntoView();
+              }}
+            >
+              <ShoppingBag /> {cart.items.reduce((n, d) => n + d.quantity, 0)}{" "}
+              {cart.items.length === 1 && cart.items[0].quantity === 1
+                ? "item"
+                : "items"}{" "}
+              · ₹{cart.total}
+            </button>
+            <button
+              className="primary"
+              disabled={
+                busy ||
+                !cart.items.length ||
+                !!cart.problems.length ||
+                last?.kind === "review"
+              }
+              onClick={() => run("review")}
+            >
+              Review order <ArrowRight />
+            </button>
+          </div>
+        )}
+        <aside id="cart" tabIndex={-1}>
           <div className="panel">
             <h2>
               <ShoppingBag /> Your cart{" "}
@@ -807,9 +849,35 @@ export default function Home() {
       </main>
       {modal && (
         <div className="shade">
-          <form className="panel dialog" onSubmit={submit}>
+          <form
+            className="panel dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Account"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") dialog("");
+              if (e.key === "Tab") {
+                const fields = Array.from(
+                  e.currentTarget.querySelectorAll<HTMLElement>(
+                    "button:not(:disabled),input,select,summary",
+                  ),
+                ).filter((el) => el.offsetParent !== null);
+                const first = fields[0],
+                  last = fields.at(-1);
+                if (e.shiftKey && document.activeElement === first) {
+                  e.preventDefault();
+                  last?.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                  e.preventDefault();
+                  first?.focus();
+                }
+              }
+            }}
+            onSubmit={submit}
+          >
             <button
               type="button"
+              autoFocus
               aria-label="Close"
               style={{ float: "right" }}
               onClick={() => dialog("")}

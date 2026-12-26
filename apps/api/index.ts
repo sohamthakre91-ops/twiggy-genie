@@ -24,6 +24,9 @@ export function app(db: DB, wakeSimulator: () => void = () => {}) {
     await db.query("SELECT user_id FROM profiles LIMIT 0");
     res.json({ ok: true });
   });
+  api.post("/api/chat-safety", async (req, res) => {
+    res.json(await service.chatSafety(req.headers.authorization, req.body));
+  });
   api.post("/api/signup", async (req, res) => {
     res.status(201).json(await service.signup(req.body));
   });

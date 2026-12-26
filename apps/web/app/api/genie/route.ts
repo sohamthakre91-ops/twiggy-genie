@@ -26,8 +26,27 @@ export async function POST(req: NextRequest) {
       status,
       headers: { "Cache-Control": "no-store" },
     });
+  async function safety(
+    op: string,
+    allergens: string[] = [],
+    clarified = false,
+  ): Promise<string[]> {
+    const response = await fetch(base + "/api/chat-safety", {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ op, allergens, clarified }),
+    });
+    if (!response.ok)
+      throw new UserError("Could not verify allergy settings. Please retry.");
+    return (await response.json()).allergens;
+  }
   try {
     if (action === "logout") {
+      if (token) await safety("logout").catch(() => {});
       const out = respond({});
       out.cookies.delete("twiggy");
       return out;
@@ -71,6 +90,10 @@ export async function POST(req: NextRequest) {
       return out;
     }
     if (!token) return respond({ error: "Sign in first" }, 401);
+    if (action === "reset") {
+      await safety("reset");
+      return respond({ ok: true });
+    }
     if (action === "memory" || action === "group") {
       const r = await fetch(base + "/api/" + action, {
         method: "POST",
@@ -127,6 +150,7 @@ export async function POST(req: NextRequest) {
                 call,
                 String(data.text ?? data).slice(0, 600),
                 data.context,
+                (names, clarified) => safety("remember", names, clarified),
               );
               break;
             case "cart":
@@ -186,10 +210,7 @@ export async function POST(req: NextRequest) {
             default:
               throw new UserError("Unknown action");
           }
-          for (const part of result.text.match(/\S+\s*/g) ?? []) {
-            send({ part });
-            await new Promise((r) => setTimeout(r, 22));
-          }
+          if (result.text) send({ part: result.text });
           send({ result });
         } catch (e) {
           send({

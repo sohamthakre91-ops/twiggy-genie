@@ -138,3 +138,131 @@ test("Hinglish constraints, voice transcripts and edits", () => {
   assert.equal(basic("kam teekha").action, "less_spicy");
   assert.equal(basic("peanut nahi").allergens?.[0], "peanut");
 });
+
+import { chat, allergyTerms, mergePlan } from "../apps/web/lib/agent.ts";
+for (const [input, expected] of [
+  ["peanut allergy", ["peanut"]],
+  ["nut allergy", ["peanut", "tree_nut"]],
+  ["allergic to dairy", ["dairy"]],
+  ["lactose intolerant", ["dairy"]],
+  ["peanut se allergy", ["peanut"]],
+  ["no peanuts or dairy", ["peanut", "dairy"]],
+  ["no peanuts, I am vegetarian", ["peanut"]],
+  ["no milk or prawns", ["dairy", "shellfish"]],
+] as const)
+  test("allergy phrase: " + input, () => {
+    assert.deepEqual(allergyTerms(input), {
+      allergens: expected,
+      unresolved: false,
+    });
+    assert.deepEqual(basic(input).allergens, expected);
+  });
+test("strict INR thousands and less than", () => {
+  assert.equal(basic("under 1,500").budget, 1499);
+  assert.equal(basic("less than 200").budget, 199);
+});
+test("number before a plural dish", () => {
+  assert.deepEqual(basic("two masala dosas"), {
+    action: "find",
+    quantity: 2,
+    q: "masala dosa",
+  });
+});
+test("unsupported allergy stops before search, including mixed lists", async () => {
+  for (const message of [
+    "dosa, sesame allergy",
+    "allergic to kiwi",
+    "no peanuts or sesame",
+    "nut and mustard allergy",
+  ]) {
+    const result = await chat(async () => {
+      throw Error("unexpected tool");
+    }, message);
+    assert.equal(result.kind, "clarify");
+    assert.equal(result.context?.pending, "allergy");
+  }
+});
+test("independent later chat keeps allergy through clarification", async (t) => {
+  const old = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  t.after(() => {
+    if (old) process.env.GROQ_API_KEY = old;
+  });
+  const queries: unknown[] = [];
+  const call = async <T>(name: string, args?: Record<string, unknown>) => {
+    if (name === "view_cart") return { items: [], total: 0 } as T;
+    queries.push(args?.allergens);
+    return { results: [] } as T;
+  };
+  const first = await chat(call, "peanut allergy");
+  const second = await chat(call, "something nice", first.context);
+  await chat(call, "dosa please", second.context);
+  assert.deepEqual(queries.at(-1), ["peanut"]);
+});
+test("named swap and pending paneer answer target only that line", async (t) => {
+  const old = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  t.after(() => {
+    if (old) process.env.GROQ_API_KEY = old;
+  });
+  const items = ["Rice", "Paneer Tikka"].map((name, i) => ({
+    name,
+    id: String(i),
+    restaurant_id: "r",
+    price: 100,
+    subtotal: 100,
+    quantity: 1,
+    spice_level: 4,
+    allergens: [],
+  }));
+  const call = async <T>(name: string) => {
+    if (name === "view_cart") return { items, total: 200, budget: 300 } as T;
+    assert.equal(name, "get_menu");
+    return {
+      dishes: [
+        { ...items[0], id: "mild", spice_level: 1 },
+        { ...items[0], id: "expensive", price: 201, spice_level: 1 },
+      ],
+    } as T;
+  };
+  const question = await chat(call, "swap it for something less spicy");
+  assert.equal(question.kind, "clarify");
+  for (const r of [
+    await chat(call, "swap the paneer for something less spicy"),
+    await chat(call, "the paneer", question.context),
+  ]) {
+    assert.equal(r.choices?.length, 1);
+    assert.equal(r.choices?.[0].edit.dishId, "1");
+    assert.equal(r.choices?.[0].edit.replaceId, "mild");
+  }
+  items[0].name = "Paneer Roll";
+  assert.equal(
+    (await chat(call, "swap the paneer for something less spicy")).kind,
+    "clarify",
+  );
+});
+test("Groq actions survive a local find while exclusions remain", () => {
+  for (const action of ["quantity", "review", "less_spicy"] as const) {
+    const merged = mergePlan(basic("paneer no nuts"), {
+      action,
+      allergens: ["milk"],
+    });
+    assert.equal(merged.action, action);
+    assert.deepEqual(merged.allergens, ["dairy", "peanut", "tree_nut"]);
+  }
+});
+
+test("meal before a comma is not part of a gluten-free or allergy list", () => {
+  assert.deepEqual(allergyTerms("jain food, gluten free"), {
+    allergens: ["gluten"],
+    unresolved: false,
+  });
+  assert.deepEqual(allergyTerms("dosa, peanut allergy"), {
+    allergens: ["peanut"],
+    unresolved: false,
+  });
+  assert.equal(
+    allergyTerms("jain food, sesame and gluten free").unresolved,
+    true,
+  );
+});

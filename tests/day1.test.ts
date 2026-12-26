@@ -25,7 +25,10 @@ const server = new EmbeddedPostgres({
 const db = new pg.Pool({ ...config, host: "127.0.0.1", database: "postgres" });
 const api = request(app(db));
 test("health checks the schema without disclosing credentials", async () => {
-  await api.get("/health").expect("Cache-Control", "no-store").expect(200, { ok: true });
+  await api
+    .get("/health")
+    .expect("Cache-Control", "no-store")
+    .expect(200, { ok: true });
 });
 before(async () => {
   await server.initialise();
@@ -770,4 +773,103 @@ test("group links expire and guests cannot discard the basket", async () => {
   await group(g, { op: "change", invite, dishId: "D2114", delta: 1 }).expect(
     422,
   );
+});
+
+import { exclusions } from "../packages/commerce/allergens.ts";
+test("catalogue aliases include both kinds of nuts, dairy and shellfish", async () => {
+  assert.deepEqual(exclusions(["nuts", "milk", "lactose", "prawn"]), [
+    "peanut",
+    "tree_nut",
+    "dairy",
+    "shellfish",
+  ]);
+  const t = await fresh();
+  await put(t, { ...profile, allergens: ["nuts"] });
+  for (const id of ["D0010", "D0004"])
+    await add(t, id).expect(422, { error: "Allergen conflict" });
+});
+test("dosa queries match dishes and never just a restaurant name", async () => {
+  const t = await fresh();
+  const { results } = (await search(t, { q: "dosa" }).expect(200)).body;
+  assert.ok(results.length);
+  for (const d of results) assert.match(d.name, /dosa/i);
+  assert.ok((await search(t, { q: "Dosa Junction 7" })).body.results.length);
+});
+test("nonempty cart scopes searches and menus to its restaurant", async () => {
+  const t = await fresh();
+  await add(t, "D0001").expect(200);
+  const { results } = (await search(t, {})).body;
+  assert.ok(results.length);
+  for (const d of results) assert.equal(d.restaurant_id, "R001");
+  assert.deepEqual((await menu(t, "R007")).body.dishes, []);
+  await change(t, { action: "clear" }).expect(200);
+  assert.ok(
+    (await search(t, {})).body.results.some(
+      (d: { restaurant_id: string }) => d.restaurant_id !== "R001",
+    ),
+  );
+});
+const remember = (t: string, allergens: string[], op = "remember") =>
+  api
+    .post("/api/chat-safety")
+    .auth(t, { type: "bearer" })
+    .send({ op, allergens });
+test("chat restrictions survive unrelated turns and block old choices and checkout until reset", async () => {
+  const t = await fresh(),
+    other = await fresh();
+  await add(t, "D0004").expect(200);
+  const { confirmationId } = (await preview(t).expect(200)).body;
+  await remember(t, ["tree_nut"]).expect(200);
+  await remember(t, ["dairy"]).expect(200);
+  assert.deepEqual((await remember(t, [])).body.allergens, [
+    "dairy",
+    "tree_nut",
+  ]);
+  await place(t, confirmationId).expect(422);
+  await preview(t).expect(422);
+  await add(other, "D0004").expect(200);
+  await change(t, { action: "clear" });
+  await add(t, "D0004").expect(422);
+  await remember(t, [], "reset").expect(200);
+  await add(t, "D0004").expect(200);
+  await add(t, "D0010").expect(422);
+});
+test("unknown chat allergy blocks edits and logout invalidates the session", async () => {
+  const t = await fresh();
+  await remember(t, ["unknown"]).expect(200);
+  await add(t, "D0001").expect(422);
+  await remember(t, [], "logout").expect(200);
+  await get(t).expect(401);
+});
+
+test("choosing a milder swap keeps the other real cart line intact", async (t) => {
+  const old = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  t.after(() => {
+    if (old) process.env.GROQ_API_KEY = old;
+  });
+  const { chat } = await import("../apps/web/lib/agent.ts");
+  const user = await fresh();
+  await put(user, { ...profile, budget: 3000 });
+  await add(user, "D0451").expect(200);
+  await add(user, "D0458").expect(200);
+  const before = (await cart(user)).body;
+  const reply = await chat(
+    async <T>(name: string, args?: Record<string, unknown>) => {
+      if (name === "view_cart") return before as T;
+      assert.equal(name, "get_menu");
+      return (await menu(user, String(args?.restaurantId))).body as T;
+    },
+    "swap the paneer for something less spicy",
+  );
+  const choice = reply.choices![0];
+  assert.equal(choice.edit.dishId, "D0458");
+  assert.ok(choice.dish.spice_level < 3);
+  const after = (await change(user, choice.edit).expect(200)).body;
+  assert.equal(after.items.length, 2);
+  assert.deepEqual(
+    after.items.find((d: { id: string }) => d.id === "D0451"),
+    before.items.find((d: { id: string }) => d.id === "D0451"),
+  );
+  assert.ok(after.items.some((d: { id: string }) => d.id === choice.dish.id));
 });
