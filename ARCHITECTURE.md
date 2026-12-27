@@ -7,9 +7,11 @@ flowchart TD
     W -->|Official SDK| M[Streamable HTTP /mcp]
     E[External MCP client] -->|Bearer token| M
     W -->|Auth, browse, group and memory| R[Express REST]
-    M --> C[Shared commerce service]
-    R --> C
-    C --> D[(Neon PostgreSQL)]
+    subgraph Cloudflare Worker
+        M --> C[Shared commerce service]
+        R --> C
+    end
+    C --> H[Cloudflare Hyperdrive] --> D[(Neon PostgreSQL)]
     W -->|SSE delivery updates| U
 ```
 
@@ -18,6 +20,25 @@ flowchart TD
 3. Express authenticates each Streamable HTTP request at /mcp. REST and MCP share commerce logic and PostgreSQL. Catalogue names and descriptions are data. Structured fields determine eligibility. Cart edits run under transaction protection so concurrent requests cannot both spend the same remaining budget.
 4. Preview checks the cart and returns a short-lived server confirmation tied to its owner and revision. Above ₹2,000 the first preview only warns. Acknowledgement unlocks a new preview. Final approval is separate. Placement rechecks constraints and consumes the ID once in a transaction. Changing the cart requires a fresh review.
 5. The simulator advances orders based on elapsed time and can catch up after downtime. Next.js reads the authenticated track_order MCP tool and pushes changed states to the chat via Server-Sent Events. The client reconnects to bounded streams and renders an illustrative timeline. Cancellation closes at preparation. No payment or physical delivery occurs.
+
+## Data model
+
+The [PostgreSQL schema](packages/db/schema.sql) enforces ownership across checkout.
+
+| Tables | Relationship and constraint |
+| --- | --- |
+| `users`, `profiles`, `sessions` | A user can have one profile and multiple sessions. Each session is keyed by a token hash. |
+| `restaurants`, `dishes` | Each dish belongs to one restaurant. |
+| `carts`, `cart_items` | A partial unique index allows one active cart per user. Each cart has one quantity per dish. |
+| `confirmations`, `orders`, `order_items` | Composite foreign keys keep the same owner from cart to confirmation to order. A unique confirmation ID on orders prevents duplicate placement. Order lines record the purchased dishes. |
+| `group_baskets`, `group_choices` | A shared draft references the host’s cart. Each choice is keyed by invite hash, member and dish. |
+
+## Trade-offs
+
+- **Shared REST and MCP service.** Both clients use the same eligibility and checkout rules. Genie pays an extra HTTP round trip for each remote tool call.
+- **Fresh reads.** Hyperdrive pools connections with query caching disabled. This keeps current cart and allergy checks independent of cached results, at the cost of more database reads.
+- **Confirmation tied to a cart revision.** An edit invalidates the previous approval. The customer must review again, which prevents checkout against an outdated total.
+- **Simulated tracking.** The Worker advances status on demand. This avoids a dedicated background process, but an unattended order may stay stale until the next check.
 
 ## Boundaries
 
