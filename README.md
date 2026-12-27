@@ -4,14 +4,32 @@ Order from 120 restaurants and 3,000 dishes across six Indian cities through Gen
 
 [Open Genie](https://twiggy-genie-alpha-three.vercel.app) · [API health](https://twiggy-genie-api.sohamthakre91.workers.dev/health) · [MCP endpoint](https://twiggy-genie-api.sohamthakre91.workers.dev/mcp) · [Challenge brief](BRIEF.md)
 
-![Genie web app with dish suggestions and cart](docs/genie.png)
-
 ## 60-second demo
 
-1. Click **Try a demo** for a Bengaluru vegetarian profile with a ₹500 budget and a peanut exclusion.
-2. Ask “Show me a dosa under ₹400.” Inspect the tool trace and add a suggestion.
-3. Click **Review order**. Check the total and address. The order waits for your approval.
-4. Click **Yes, place order** to start simulated tracking. Try cancelling before preparation starts.
+Click **Try a demo** for a Bengaluru vegetarian profile with a ₹500 budget and a peanut exclusion. Ask in English or try this Hinglish request.
+
+> Veg dosa dikhao, 400 ke andar, no peanuts
+
+![Hinglish chat with two masala dosas, prices, delivery times, allergen labels and voice controls](docs/walkthrough/hinglish.png)
+
+1. Expand **Tool calls** to inspect the search. In this local Basic demo, Genie returned two masala dosas at ₹272 and ₹343.
+2. Choose **Add 1**, then **Review order**. Check the dish, total and delivery address. The order waits for your decision.
+3. Select **Yes, place order** or type **haan** after the preview. Follow the simulated delivery in the chat. You can cancel before preparation starts.
+
+### Live order tracking
+
+![Simulated ₹272 order with a live countdown, five stages and a cancel button](docs/walkthrough/track.png)
+
+**Placed → Accepted → Preparing → On the way → Delivered**
+
+Next.js calls `track_order` and streams status changes to the browser over Server-Sent Events. The animated scooter illustrates progress through the simulator. It does not use GPS.
+
+<details>
+<summary>See the cart and final confirmation for this order</summary>
+
+![A single ₹272 masala dosa awaiting explicit confirmation alongside the cart](docs/walkthrough/review.png)
+
+</details>
 
 ## Architecture
 
@@ -66,9 +84,23 @@ For Cursor, put this in your private `~/.cursor/mcp.json`. Replace the placehold
 
 ## Features
 
-- Signup, login, editable profiles, restaurant browsing, menus and ETA filters.
-- Streaming chat, tool traces, live cart, quantity edits, milder swaps and clarification questions.
-- Animated tracking via Server-Sent Events, eligible favourites from delivered orders, browser voice input and read-aloud, partial Hinglish and shared group drafts with host review.
+| Try it | What to look for |
+|---|---|
+| **Hinglish** | “Doodh se dikkat hai” excludes dairy. With one cart item, “isko do kar do” requests two portions. Budget checks still apply. |
+| **Voice** | Select a language, press **Speak**, edit the transcript and send. **Read aloud** speaks the reply in supported browsers. |
+| **Explore** | Browse restaurants and menus. Compare prices, listed allergens and estimated delivery times. |
+| **Chat and cart** | Follow streamed replies and tool calls. Ask for a milder swap or change a quantity before checkout. |
+| **Your usual** | Eligible dishes from delivered orders can reappear as suggestions. |
+| **Group ordering** | Add a dish, select **Start group order** and share the invite. Signed-in friends add to a draft. The host reviews and merges it before checkout. |
+
+<details>
+<summary>See the shared basket and host controls</summary>
+
+The invite link is hidden in this screenshot. Each participant’s choices are checked separately. Avoid sharing dishes if allergies differ.
+
+![Shared draft with a dish selector, extra total and host controls beside the personal cart](docs/walkthrough/group.png)
+
+</details>
 
 ## Evaluation
 
