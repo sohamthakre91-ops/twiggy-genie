@@ -33,7 +33,20 @@ Next.js calls `track_order` and streams status changes to the browser over Serve
 
 ## Architecture
 
-Browser → Next.js on Vercel → Cloudflare Worker (REST and MCP) → Hyperdrive → Neon PostgreSQL.
+```mermaid
+flowchart TD
+    U[Browser] -->|Chat and cart| W[Next.js on Vercel]
+    W -->|Intent extraction| G[Groq]
+    W -->|Official SDK| M[Streamable HTTP /mcp]
+    E[External MCP client] -->|Bearer token| M
+    W -->|Auth, browse, group and memory| R[Express REST]
+    subgraph Cloudflare Worker
+        M --> C[Shared commerce service]
+        R --> C
+    end
+    C --> H[Cloudflare Hyperdrive] --> D[(Neon PostgreSQL)]
+    W -->|SSE delivery updates| U
+```
 
 Next.js keeps the user token in an HttpOnly cookie. Genie calls MCP for shopping. REST handles accounts and profiles. Both paths use the same commerce checks. [Architecture and order lifecycle](ARCHITECTURE.md)
 
