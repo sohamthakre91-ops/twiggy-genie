@@ -21,7 +21,7 @@ flowchart TD
 
 ## Boundaries
 
-The Cloudflare Worker adapts Node HTTP to Express and creates a request-local database pool through a cache-disabled Hyperdrive binding. It closes the pool after the response. The Render fallback runs the same Express app with a background simulator. The Worker calculates elapsed transitions during tracking and cancellation. Without either trigger or an active simulator, an unattended order can stay stale in storage. Neon holds persistent state. Vercel hosts the Next.js app. A cold start can delay the first tool call. Groq retries are bounded. Basic mode helps test the commerce path independently. A valid confirmation proves server-side preview and matching state. An external MCP client is responsible for honestly collecting human consent.
+The Cloudflare Worker adapts Node HTTP to Express and creates a request-local database pool through a cache-disabled Hyperdrive binding. It closes the pool after the response. The local Node server runs the same Express app with a background simulator. The Worker calculates elapsed transitions during tracking and cancellation. Without either trigger or an active simulator, an unattended order can stay stale in storage. Neon holds persistent state. Vercel hosts the Next.js app. A cold start can delay the first tool call. Groq retries are bounded. Basic mode helps test the commerce path independently. A valid confirmation proves server-side preview and matching state. An external MCP client is responsible for honestly collecting human consent.
 
 ## Optional web features
 

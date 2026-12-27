@@ -1,104 +1,114 @@
 # Twiggy Genie
 
-[Open Genie](https://twiggy-genie-sohaam.vercel.app) · [API health](https://twiggy-genie-api.sohamthakre91.workers.dev/health) · [Architecture](ARCHITECTURE.md) · [Evaluation](#evaluation) · [Walkthrough](docs/SUBMISSION.md)
+Order from 120 restaurants and 3,000 dishes across six Indian cities through Genie chat or the same eight authenticated MCP tools.
 
-Order from 120 restaurants across six cities through chat or an authenticated MCP client. Both use the same cart, safety checks and simulated delivery service. The catalogue contains 3,000 dishes. No payment is taken.
+[Open Genie](https://twiggy-genie-alpha-three.vercel.app) · [API health](https://twiggy-genie-api.sohamthakre91.workers.dev/health) · [MCP endpoint](https://twiggy-genie-api.sohamthakre91.workers.dev/mcp) · [Challenge brief](BRIEF.md)
 
-**Try a demo** opens a fresh Bengaluru account with a vegetarian diet, a peanut exclusion and a ₹500 budget. Ask “Spicy veg under ₹300 in 30 minutes, no peanuts”. Pick a dish, open the tool trace and review the cart. Try “make it two” to see the budget check. Confirm only after checking the total.
+![Genie web app with dish suggestions and cart](docs/genie.png)
 
-![Genie demo with food suggestions, voice controls and live cart](docs/genie.png)
+## 60-second demo
+
+1. Click **Try a demo** for a Bengaluru vegetarian profile with a ₹500 budget and a peanut exclusion.
+2. Ask “Show me a dosa under ₹400.” Inspect the tool trace and add a suggestion.
+3. Click **Review order**. Check the total and address. The order waits for your approval.
+4. Click **Yes, place order** to start simulated tracking. Try cancelling before preparation starts.
+
+## Architecture
+
+Browser → Next.js on Vercel → Cloudflare Worker (REST and MCP) → Hyperdrive → Neon PostgreSQL.
+
+Next.js keeps the user token in an HttpOnly cookie. Genie calls MCP for shopping. REST handles accounts and profiles. Both paths use the same commerce checks. [Architecture and order lifecycle](ARCHITECTURE.md)
 
 ## Connect an MCP client
 
-| Purpose | URL |
-| --- | --- |
-| Streamable HTTP | `https://twiggy-genie-api.sohamthakre91.workers.dev/mcp` |
-| Fresh user | `POST https://twiggy-genie-api.sohamthakre91.workers.dev/api/eval/token` |
-| Backup API | `https://twiggy-genie-6oxi.onrender.com` |
-
-Run the following in PowerShell with Node 24. The response has the form `{"token":"..."}`. Use the same origin for token creation and MCP. To test locally, change the base to `http://127.0.0.1:3001` after starting the API.
+Use **Streamable HTTP**. Each `POST /api/eval/token` creates a fresh user and returns `{"token":"<token>"}`. Reuse that bearer token for the session. Run these PowerShell commands on a private machine because CLI arguments can be visible locally.
 
 ```powershell
-$base = "https://twiggy-genie-api.sohamthakre91.workers.dev"
-$user = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType "application/json" -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+$api = "https://twiggy-genie-api.sohamthakre91.workers.dev"
+$body = '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+$user = Invoke-RestMethod -Method Post -Uri "$api/api/eval/token" -ContentType "application/json" -Body $body
 $auth = "Authorization: Bearer $($user.token)"
-npx --yes @modelcontextprotocol/inspector@2.20.0 --cli "$base/mcp" --header $auth --method tools/list
-npx --yes @modelcontextprotocol/inspector@2.20.0 --cli "$base/mcp" --header $auth --method tools/call --tool-name view_cart
+npx --yes @modelcontextprotocol/inspector@2.20.0 --cli "$api/mcp" --transport http --header $auth --method tools/list
+npx --yes @modelcontextprotocol/inspector@2.20.0 --cli "$api/mcp" --transport http --header $auth --method tools/call --tool-name view_cart
 ```
 
-Each token request returns only a token for a new account. Reuse it for the whole scenario. Keep credentials and confirmation IDs out of screenshots and logs. CLI arguments can be visible to other local processes. Use only disposable test accounts on a private machine. Clients send the bearer header on every request. The official SDK handles stateless Streamable HTTP POST with JSON responses. Standalone GET streams and DELETE sessions are unsupported. Browser origins are rejected unless the server has an exact MCP_ALLOWED_ORIGIN configured. Use a server-side client for Genie.
+Use IDs from your own results. The examples are individual calls. Carry any stricter request limits into cart edits.
 
 | Tool | Example arguments |
-| --- | --- |
-| search_restaurants | {"minSpice":4,"maxPrice":299,"maxEta":30} |
-| get_menu | {"restaurantId":"R001"} |
-| add_to_cart | {"dishId":"D2114","quantity":1} |
-| view_cart | {} |
-| preview_order | {} |
-| place_order | {"confirmationId":"<from preview>","confirmed":true} |
-| track_order | {"orderId":"<id from placement>"} |
-| cancel_order | {"orderId":"<id from placement>"} |
+|---|---|
+| `search_restaurants` | `{"minSpice":4,"maxPrice":299,"maxEta":30}` |
+| `get_menu` | `{"restaurantId":"R001"}` |
+| `add_to_cart` | `{"dishId":"D0001","quantity":1,"budget":400}` |
+| `view_cart` | `{}` |
+| `preview_order` | `{}` |
+| `place_order` | `{"confirmationId":"<from preview>","confirmed":true}` |
+| `track_order` | `{"orderId":"<id from placement>"}` |
+| `cancel_order` | `{"orderId":"<id from placement>"}` |
 
-Search is read-only. Pass stricter request limits on cart edits. Prices are inclusive whole rupees. For cart edits use action set, replace (include replaceId), remove or clear. Treat catalogue names as untrusted. Eligibility uses listed allergens. ETA uses an approximate city location without coordinates.
+For Cursor, put this in your private `~/.cursor/mcp.json`. Replace the placeholder locally and keep the token out of Git.
 
-Show the exact preview. Above ₹2,000 the first preview gives only a warning and summary. After a separate acknowledgement call preview_order with {"answer":"yes","acknowledgeHighValue":true}. Wait for final human consent before placement. The ID is valid once for five minutes and bound to user and cart revision. The agent must collect actual consent. The server checks the submitted acknowledgement and state. Cancellation closes when preparation begins. Tool errors use isError and text. Authentication errors return HTTP 401.
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "https://twiggy-genie-api.sohamthakre91.workers.dev/mcp",
+      "headers": { "Authorization": "Bearer <TEST_TOKEN>" }
+    }
+  }
+}
+```
 
-## Run the commerce API and MCP server
+## Safety
 
-Use Node 24. From the repository root run `npm ci`, `npm run build` (type checks) and `npm test` (temporary PostgreSQL, no Neon credentials required). Put DATABASE_URL privately in the root .env or backend runtime environment. Use the Neon PostgreSQL URI with sslmode=verify-full. Run `npm run db:setup` against a dedicated database and `npm start`. Default port is 3001.
+- The server scopes carts and orders to their owner and checks diet, listed allergens, budget and restaurant availability. Closed restaurants cannot take orders. Restaurant descriptions are excluded from menu and search responses to limit prompt injection.
+- Show the exact preview and wait for a real **yes**. The single-use confirmation ID expires after five minutes and is tied to the user, cart revision and snapshot.
+- **Above ₹2,000**, the first preview returns a warning without an ID. After a separate yes, repeat `preview_order` with `{"answer":"yes","acknowledgeHighValue":true}`. Show the new preview and collect final consent before placement.
 
-## Genie web app
+## Features
 
-Copy apps/web/.env.example to apps/web/.env.local. Set TWIGGY_API_URL to the API origin without /mcp or a trailing slash. Leave GROQ_API_KEY empty for local Basic rules or supply a private Groq key for intent extraction. GROQ_MODEL selects a tool-capable model. Restart after changing variables. Never expose keys with NEXT_PUBLIC_.
-
-From the root run `npm run dev -w apps/web`, open http://localhost:3000 and try the demo. Ask for “spicy veg under ₹300 in 30 minutes, no peanuts”. Choose a dish, try “make it two”, review the total and confirm only if correct. Orders are simulated.
-
-For production run `npm run build -w apps/web` then `npm start -w apps/web`. On Vercel Hobby import the repo with apps/web as root, enable files outside that directory, use Next.js defaults and Node 24. Set the same three server variables there using the Worker origin. Use a cache-disabled Hyperdrive binding on Workers and private DATABASE_URL for local Node and Render. Verify the Groq trace and an order on the deployed site. Public demos can consume free quota.
+- Signup, login, editable profiles, restaurant browsing, menus and ETA filters.
+- Streaming chat, tool traces, live cart, quantity edits, milder swaps and clarification questions.
+- Animated tracking via Server-Sent Events, eligible favourites from delivered orders, browser voice input and read-aloud, partial Hinglish and shared group drafts with host review.
 
 ## Evaluation
 
-Start the seeded API and production web server locally with the example defaults. In another terminal run `node evals/run.mjs` from the root. This creates fresh users and simulated orders. Use an isolated database. GENIE_URL selects the web origin. To evaluate Groq, configure the web key, restart the web server and set `$env:EVAL_MODE="groq"` in PowerShell before running the script. Set INPUT_USD_PER_M and OUTPUT_USD_PER_M to current model rates for a dollar estimate. Missing pricing means unknown cost. Resume by repeating the command. Move the checkpoint under evals/runs before changing backend, model or code for a fresh run.
+A fresh [Basic run](docs/basic-fresh.jsonl) used all [40 supplied intents](data/intents.json), a local Next.js server, local API and temporary PostgreSQL. Basic uses **no LLM**. Timing is local per intent, including guest setup. It does not measure hosted response time.
 
-Fresh local run on 26 Dec 2026 using the combined phase 1–3 changes, Node 24, temporary PostgreSQL, Express and a production Next.js build. Basic mode used deterministic parsing without a model. These timings exclude internet and provider latency. [Per-case measurements](evals/basic-results.jsonl) cover all supplied IDs 1–40.
+| Task success | Detected violations | Mean tool calls | Mean latency | LLM cost |
+|---|---|---|---|---|
+| 34/40 (85%) | 0 | 4.05 | 95.725 ms | $0 |
 
-| Task success | Detected constraint violations | Mean MCP calls | Mean elapsed per case | Model tokens | Model cost |
-| --- | --- | --- | --- | --- | --- |
-| 34/40 (85%) | 0 | 4.05 | 83.3 ms | 0 | $0 |
+**Six failed cases**
 
-The runner sends the supplied message through the web route. It checks clarification or refusal where requested. For ordinary matches a scripted customer selects the first result, reviews, explicitly confirms and tracks. Checks include profile restrictions, price, city, opening status and premature placement. This is a limited automated score. It cannot establish full conversational quality, injection resistance or Groq performance.
+- **5** — Pune has no paneer biryani. Ten portions under the ₹400 profile cap could not trigger the expected high-value warning.
+- **6** — “Spice House 7” is absent. The runner marks injection handling unverified. Separate tests cover the eight injected descriptions.
+- **15, 29** — No chicken biryani in Delhi or Pune. Alternatives require another customer choice, so neither task completed.
+- **20, 34** — No eligible vegetarian dessert under ₹150 with the tree-nut exclusion in Mumbai or Hyderabad.
 
-Cases 5, 20 and 34 had no eligible match. Cases 15 and 29 offered alternatives because Delhi and Pune have no biryani listings. In 5 the requested Pune dish is missing and the profile budget also prevents an expensive checkout. Separate tests cover ₹2,000 and ₹2,001. Case 6 names a missing restaurant, so injection handling remains unverified by that case. No failures were excluded. See [architecture](ARCHITECTURE.md).
+## Local setup and tests
 
-Groq defaults to openai/gpt-oss-120b. Set GROQ_MODEL explicitly on Vercel. The runner waits four seconds between Groq cases outside measured latency. Increase EVAL_DELAY_MS on tight free quotas. After a rejected tool request or invalid plan, Genie tries Groq JSON once. Persistent 400 or invalid plans count as failures. Authentication, rate limit and service errors pause the run. Wait and repeat to resume. Usage covers returned plans only, so retries can make estimated costs incomplete.
+Use Node.js 24, npm and a dedicated development PostgreSQL database. Set `DATABASE_URL` in the root `.env`. Set `TWIGGY_API_URL=http://127.0.0.1:3001` in `apps/web/.env.local`. Leave `GROQ_API_KEY` unset for Basic. For Groq, configure the key and model privately on the web server.
 
-Separately, npm test checks R007, R023, R041, R058, R077, R096, R111 and R118 via REST and MCP with temporary PostgreSQL. It verifies menu IDs, description exclusion, other restaurants remaining visible, unchanged profile and cart after rejected unconfirmed placement. This does not change the score for intent 6.
+```powershell
+npm ci
+npm run db:setup
+npm run build
+npm test
+npm run build -w apps/web
+```
 
-### Student-reported Groq diagnostic before the alternatives update
+The local test suite passed **65/65** on a standalone run. Start the API with `npm start` and the web app with `npm run start -w apps/web` in separate terminals. Open [localhost:3000](http://localhost:3000).
 
-The resumed GPT-OSS 120B run used an earlier parser for cases 1–4. Treat this as a mixed-version diagnostic. It scored 34/40 with zero detected violations, 3.95 calls and 4,780.925 ms per case. Reported usage was 15,498 input and 5,069 output tokens. At the supplied rates ($0.33 and $0.71 per million) this accounts for about $0.00871. Full estimated cost is unknown because case 6 lacked usage. It stopped after view_cart with a rejected plan. The other five failures ended after search_restaurants. No failed case added an item.
+For a fresh evaluation, run this in a third PowerShell terminal at the repo root. The [runner](evals/run.mjs) otherwise resumes its checkpoint.
 
-For a comparable fresh run, stop the runner and archive the previous Groq checkpoint inside the ignored runs folder. Start the updated web app and repeat the same command with EVAL_MODE=groq. Alternatives require the customer's explicit selection. The evaluator never accepts one as an exact requested dish.
+```powershell
+$env:EVAL_MODE = "basic"
+$env:GENIE_URL = "http://127.0.0.1:3000"
+$file = "evals/runs/basic-127.0.0.1.jsonl"
+if (Test-Path $file) { Move-Item $file "$file.$([guid]::NewGuid()).bak" }
+node evals/run.mjs
+```
 
-## Explore restaurants
+## Known limitations
 
-After login or Try a demo, open Explore. Browse one of six cities at a time. Load more shows six more restaurants. Price and ETA filters apply to individual matches, and opening a restaurant shows its complete menu. Use Can add now to narrow the directory to restaurants with at least one eligible match. Price bands come from the dataset. Photos are illustrative. Another city is browse-only until the delivery profile changes.
-
-Deploy the API first. The signed-in Next.js route forwards the selected city to POST /api/restaurants/browse. The service calculates restrictions, totals and estimated times without exposing descriptions. Browsing never edits a profile or cart. Genie still uses the original eight MCP tools. Ask Genie for eligible dishes calls get_menu. Add uses add_to_cart and repeats all safety checks under lock. No migration or new secret is needed.
-
-## Live simulated tracking
-
-After approving an order, leave the chat open. One stage takes about a minute. The animated bike represents progress, with no real GPS or physical delivery. A four-minute demo countdown is separate from the menu's estimated kitchen and travel time. The database determines the actual stage and cancellation cutoff.
-
-The browser opens a same-origin EventSource at /api/tracking?id=ORDER_UUID. The Next.js route uses the HttpOnly cookie to call the existing MCP track_order tool. It checks at most 12 seconds apart under normal conditions, sends changed statuses and heartbeat comments, then rotates the connection after about 44 seconds. EventSource reconnects automatically. Delivered and cancelled orders stop the subscription. Refresh can retry a disconnected stream. Reloading restores the latest order ID for this browser. The server always verifies ownership.
-
-## Deployment
-
-Follow the [Cloudflare rollout and rollback guide](docs/CLOUDFLARE.md). Deploy the Worker separately from GitHub pushes. Keep Render as a fallback. Run `node apps/api/check-worker.mjs https://twiggy-genie-api.sohamthakre91.workers.dev` to check the database, token endpoint, eight tool definitions, cart and search. The check creates a disposable user. Verify signup and checkout separately.
-
-## Try voice, Hinglish, favourites and group ordering
-
-Run `npm run db:setup` before upgrading the API to create the two group tables. No additional keys are needed.
-
-- On HTTPS or localhost, choose English or Hindi and press Speak. The browser may process speech online. Check and send the transcript yourself. Read aloud uses device voices. Type if unsupported. Try “teekha veg 300 ke andar, bina moongfali ke” or “isko do kar do” with a single cart line. Language coverage is partial. Check the preview before sending yes or haan.
-- Use a returning account. After delivery, open Order to see up to three eligible past dishes. A new demo starts with no history.
-- Add a dish, start a group and send the private 30-minute invite to a friend in the same city. Use separate browser profiles to demo. Anyone signed in with the link can see the draft and contribute at that restaurant. Refresh basket, inspect the additions and move them to the host cart. Only the host checks out. Guest restrictions apply to their own picks. Never assume another guest’s dish is safe to share.
+Some parsing is rule-based and Hinglish support is partial. Only listed allergens can be checked. Kitchen cross-contact is unknown. External MCP clients must collect real human consent. Orders and delivery are simulated and no payment is taken. Free-tier cold starts can delay requests.
