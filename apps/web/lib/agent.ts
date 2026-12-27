@@ -201,9 +201,23 @@ function normalize(text: string) {
     .replace(/^(?:cart dikhao|order dikhao|कार्ट दिखाओ)$/, "review");
 }
 // Parse exclusions independently of Groq, including lists and Hindi suffixes.
-export function allergyTerms(text: string) {
+function chatExclusions(terms: string[]) {
+  return exclusions(terms.map(term => {
+    const name = term.trim().toLowerCase();
+    if (/^groundnuts?$/.test(name)) return "peanut";
+    if (/^(cashew|almond|walnut)s?$/.test(name)) return "tree_nut";
+    if (name === "wheat") return "gluten";
+    return name;
+  }));
+}
+
+export function allergyTerms(text: string, unsupported = new Set<string>()) {
   // A comma after a meal request starts a separate allergy clause.
   const t = normalize(text)
+    .replace(/\b(?:an |my )?allergy to\b/g, "allergic to")
+    .replace(/(^|[.,!?]\s*)(?:allerg(?:y|ies)|intolerant)\s*:?\s+(?!to\b)/g, "$1allergic to ")
+    .replace(/\bnot allergic to anything\b/g, ".")
+    .replace(/\b([a-z]+) se dikkat hai\b/g, "$1 allergy")
     .replace(
       /\b(food|meal|lunch|dinner|breakfast|dishes?|dosa[s]?|idli|biryani|thali|salad|noodles|rice)\s*,/g,
       "$1. ",
@@ -220,24 +234,25 @@ export function allergyTerms(text: string) {
     "(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or|aur)\\s+|\\s*[/&]\\s*)" +
     word +
     ")*";
-  function collect(group: string) {
+  function collect(group: string, preference = false) {
     for (const term of group
       .split(/\s*(?:,|\/|&|\b(?:or|and|aur)\b)\s*/)
       .filter(Boolean)) {
-      const names = exclusions([term]);
+      const names = chatExclusions([term]);
       if (names.every((a) => labels.includes(a))) found.push(...names);
+      else if (preference) unsupported.add(term);
       else unresolved = true;
     }
   }
   for (const match of t.matchAll(
     new RegExp(
-      "\\b(?:allergic to|allergy to|allergies to|without|avoid|no)\\s+(" +
+      "\\b(allergic to|allergies to|intolerant to|can['’]?t eat|cannot eat|without|avoid|no)\\s+(" +
         list +
         ")\\b",
       "g",
     ),
   ))
-    collect(match[1]);
+    collect(match[2], match[1] === "no" || match[1] === "without");
   for (const match of t.matchAll(
     new RegExp(
       "\\b(" +
@@ -362,6 +377,22 @@ export async function chat(
   previous?: unknown,
   remember?: (names: string[], clarified: boolean) => Promise<string[]>,
 ): Promise<Reply> {
+  const unsupported = new Set<string>();
+  const stated = allergyTerms(text, unsupported);
+  const reply = await respond(call, text, stated, unsupported, previous, remember);
+  if (unsupported.size && !stated.unresolved)
+    reply.text = `I can't filter out ${[...unsupported].join(", ")}. Please check with the restaurant. ${reply.text}`;
+  return reply;
+}
+
+async function respond(
+  call: Call,
+  text: string,
+  stated: ReturnType<typeof allergyTerms>,
+  unsupported: Set<string>,
+  previous?: unknown,
+  remember?: (names: string[], clarified: boolean) => Promise<string[]>,
+): Promise<Reply> {
   const prior = previous
     ? plan
         .extend({
@@ -370,8 +401,7 @@ export async function chat(
         .parse(previous)
     : undefined;
   const local = basic(text);
-  const stated = allergyTerms(text);
-  const answer = exclusions([normalize(text).replace(/[.!?]$/, "")]);
+  const answer = chatExclusions([normalize(text).replace(/[.!?]$/, "")]);
   const explicitAnswer = answer.every((a) => labels.includes(a));
   const pending = prior?.pending === "allergy";
   const known = stated.allergens.length
@@ -416,7 +446,11 @@ export async function chat(
     try {
       const ai = await interpret(normalize(text), cart.items.length);
       usage = ai.usage;
-      parsed = mergePlan(local, ai.parsed);
+      // A model may repeat an unsupported ingredient as an allergen.
+      const model = ai.parsed;
+      if (model.allergens)
+        model.allergens = chatExclusions(model.allergens).filter(a => !unsupported.has(a));
+      parsed = mergePlan(local, model);
       if (parsed.allergens?.some((a) => !labels.includes(a))) {
         await remember?.(["unknown"], false);
         return allergyQuestion(parsed.allergens);

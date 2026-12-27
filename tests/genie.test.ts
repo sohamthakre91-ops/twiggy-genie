@@ -172,7 +172,7 @@ test("unsupported allergy stops before search, including mixed lists", async () 
   for (const message of [
     "dosa, sesame allergy",
     "allergic to kiwi",
-    "no peanuts or sesame",
+    "allergic to peanuts or sesame",
     "nut and mustard allergy",
   ]) {
     const result = await chat(async () => {
@@ -265,4 +265,44 @@ test("meal before a comma is not part of a gluten-free or allergy list", () => {
     allergyTerms("jain food, sesame and gluten free").unresolved,
     true,
   );
+});
+
+test("ingredient preferences warn without poisoning chat safety or cart edits", async t => {
+  const old = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  t.after(() => { if (old) process.env.GROQ_API_KEY = old; });
+  for (const [message, ingredient, expected] of [
+    ["dosa, no onion", "onion", []],
+    ["dosa without garlic", "garlic", []],
+    ["dosa, no peanuts or sesame", "sesame", ["peanut"]],
+  ] as const) {
+    const result = await chat(async <T>(name: string) => {
+      if (name === "view_cart") return { items: [], total: 0 } as T;
+      assert.equal(name, "search_restaurants");
+      return { results: [{ id: "d1", name: "Dosa", price: 100 }] } as T;
+    }, message, undefined, async names => {
+      assert.deepEqual(names, expected);
+      return names;
+    });
+    assert.equal(result.kind, "results");
+    assert.match(result.text, new RegExp("can't filter out " + ingredient));
+    assert.deepEqual(result.choices?.[0].edit.allergens ?? [], expected);
+  }
+});
+
+test("explicit unknown allergies stop before any tool call", async () => {
+  for (const phrase of ["allergy to sesame", "allergic to sesame", "intolerant to sesame", "can't eat sesame"]) {
+    const reply = await chat(async () => { throw Error("unexpected tool"); }, "dosa, " + phrase);
+    assert.equal(reply.context?.pending, "allergy");
+  }
+});
+
+test("chat maps English and Hinglish allergy terms and handles negation", () => {
+  for (const [phrase, label] of [
+    ["I can't eat peanuts", "peanut"], ["doodh se dikkat hai", "dairy"],
+    ["no groundnuts", "peanut"], ["cashew allergy", "tree_nut"],
+    ["without almonds", "tree_nut"], ["allergic to walnut", "tree_nut"],
+    ["wheat intolerant", "gluten"], ["peanut allergy please show dosa", "peanut"],
+  ]) assert.deepEqual(allergyTerms(phrase), { allergens: [label], unresolved: false });
+  assert.deepEqual(allergyTerms("I am not allergic to anything"), { allergens: [], unresolved: false });
 });
