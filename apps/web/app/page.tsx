@@ -147,7 +147,7 @@ export default function Home() {
     return () => {
       active = false;
     };
-  }, [p, cart.revision, messages.length === 0]);
+  }, [p, messages.length === 0]);
   const end = useRef<HTMLDivElement>(null);
   const last = messages.at(-1);
   function dialog(name: string) {
@@ -629,7 +629,8 @@ export default function Home() {
                   </div>
                   {p && (
                     <Usual
-                      key={JSON.stringify([cart.revision, order?.status, p])}
+                      key={JSON.stringify(p)}
+                      deliveredId={order?.status === "DELIVERED" ? order.id : undefined}
                       send={send}
                       busy={busy}
                       add={(dishId) =>

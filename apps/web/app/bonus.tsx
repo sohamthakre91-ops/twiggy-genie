@@ -122,10 +122,12 @@ export function Voice({
 type Send = (action: string, data?: unknown) => Promise<Response>;
 type Food = { id: string; name: string; price: number; allergens: string[] };
 export function Usual({
+  deliveredId,
   send,
   add,
   busy,
 }: {
+  deliveredId?: string;
   send: Send;
   add: (id: string) => void;
   busy: boolean;
@@ -144,7 +146,7 @@ export function Usual({
     return () => {
       live = false;
     };
-  }, [send]);
+  }, [send, deliveredId]);
   return list.length ? (
     <div className="party">
       <b>Your usual · from delivered orders</b>

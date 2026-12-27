@@ -332,6 +332,11 @@ export async function connect(token: string, trace: (name: string) => void) {
   const client = new Client({ name: "genie", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL("/mcp", base), {
+      // This POST-only endpoint always rejects the SDK's optional SSE probe.
+      fetch: async (url, init) =>
+        (init?.method ?? "GET").toUpperCase() === "GET"
+          ? new Response(null, { status: 405, headers: { Allow: "POST" } })
+          : fetch(url, init),
       requestInit: { headers: { Authorization: "Bearer " + token } },
     }),
   );
